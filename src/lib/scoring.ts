@@ -267,7 +267,10 @@ export function scoreDestinations(
     if (avgB !== avgA) {
       return avgB - avgA;
     }
-    return b.fairness - a.fairness;
+    if (b.fairness !== a.fairness) {
+      return b.fairness - a.fairness;
+    }
+    return a.destination.id.localeCompare(b.destination.id);
   });
 
   return scored;

@@ -123,10 +123,33 @@ export interface ItineraryDay {
   items: ItineraryItem[];
 }
 
+export interface ParticipantInfo {
+  role: PersonRole;
+  userId: string;
+  displayName: string;
+  joinedAt: string;
+}
+
+export interface SectionProgress {
+  regionAndOrigin: boolean;
+  climate: boolean;
+  budget: boolean;
+  vibes: boolean;
+  weightsAndLength: boolean;
+}
+
+export type RoomSyncStatus = 'connected' | 'reconnecting' | 'disconnected';
+
 export interface RoomState {
+  id?: string;
   code: string;
+  participants: ParticipantInfo[];
   prefsA: Preferences | null;
   prefsB: Preferences | null;
+  readyA: boolean;
+  readyB: boolean;
+  sectionsA: SectionProgress;
+  sectionsB: SectionProgress;
   chosenDestinationId: string | null;
   scoringMode: ScoringMode;
   itinerary: ItineraryDay[];
