@@ -1,5 +1,10 @@
 import { DESTINATIONS } from './destinations';
 import {
+  areRegionsCompatible,
+  computeMatchSimilarity,
+  getMatchThreshold,
+} from '../lib/matching';
+import {
   ensureAnonymousUser,
   getOrCreateDisplayName,
   getSupabaseClient,
@@ -8,9 +13,13 @@ import {
 import type {
   Destination,
   ItineraryDay,
+  MatchMode,
   ParticipantInfo,
   PersonRole,
   Preferences,
+  QuickMatchResult,
+  ReactionEntry,
+  ReactionType,
   RoomState,
   RoomSyncStatus,
   ScoringMode,
@@ -47,6 +56,18 @@ const EMPTY_SECTIONS: SectionProgress = computeSectionProgress(null);
 // ================= IN-MEMORY FALLBACK (unit tests / no .env) =================
 const mockRooms = new Map<string, RoomState>();
 const mockListeners = new Map<string, Set<(room: RoomState) => void>>();
+const mockQueue = new Map<
+  string,
+  {
+    userId: string;
+    displayName: string;
+    prefs: Preferences;
+    mode: MatchMode;
+    createdAt: number;
+    status: 'waiting' | 'matched' | 'cancelled';
+    roomCode: string | null;
+  }
+>();
 
 function notifyMockRoom(code: string) {
   const room = mockRooms.get(code);
@@ -81,7 +102,7 @@ function normalizeError(err: unknown): Error {
     }
     if (msg.includes('Could not find the table') || msg.includes('does not exist')) {
       return new Error(
-        'Supabase tables are not initialized yet. Run supabase/migrations/001_init.sql in the Supabase SQL Editor.'
+        'Supabase tables are not initialized yet. Run the SQL migrations in the Supabase SQL Editor.'
       );
     }
     return err;
@@ -170,6 +191,7 @@ export async function createRoom(): Promise<CreateRoomResult> {
       chosenDestinationId: null,
       scoringMode: 'average',
       itinerary: [],
+      reactions: [],
     });
     return { roomId: code, code, role: 'A', displayName, userId };
   }
@@ -206,7 +228,7 @@ export async function createRoom(): Promise<CreateRoomResult> {
 async function fetchRoomSnapshotById(roomId: string): Promise<RoomState> {
   const supabase = getSupabaseClient();
 
-  const [roomRes, partRes, prefRes, itinRes] = await Promise.all([
+  const [roomRes, partRes, prefRes, itinRes, reactRes] = await Promise.all([
     supabase
       .from('rooms')
       .select('id, code, chosen_destination_id, scoring_mode')
@@ -226,6 +248,10 @@ async function fetchRoomSnapshotById(roomId: string): Promise<RoomState> {
       .select('days')
       .eq('room_id', roomId)
       .maybeSingle(),
+    supabase
+      .from('reactions')
+      .select('target_id, role, user_id, reaction')
+      .eq('room_id', roomId),
   ]);
 
   if (roomRes.error || !roomRes.data) {
@@ -265,6 +291,13 @@ async function fetchRoomSnapshotById(roomId: string): Promise<RoomState> {
     }
   }
 
+  const reactions: ReactionEntry[] = (reactRes.data ?? []).map((r) => ({
+    targetId: String(r.target_id),
+    role: r.role as PersonRole,
+    userId: String(r.user_id),
+    reaction: r.reaction as ReactionType,
+  }));
+
   const code = String(roomRes.data.code);
   roomIdByCode.set(code, roomId);
   readyByCodeRole.set(`${code}:A`, readyA);
@@ -285,11 +318,16 @@ async function fetchRoomSnapshotById(roomId: string): Promise<RoomState> {
       : null,
     scoringMode: (roomRes.data.scoring_mode as ScoringMode) ?? 'average',
     itinerary: ((itinRes.data?.days as ItineraryDay[]) ?? []).slice(),
+    reactions,
   };
 }
 
 export async function joinRoom(code: string): Promise<JoinRoomResult> {
-  const normCode = code.trim().toUpperCase();
+  const raw = code.trim().toUpperCase();
+  const normCode =
+    raw && !raw.startsWith('TRIP-') && /^[A-Z0-9]{4,8}$/.test(raw)
+      ? `TRIP-${raw}`
+      : raw;
   if (!normCode) {
     throw new Error('Please enter a room code.');
   }
@@ -530,6 +568,16 @@ export function subscribeToRoom(
       },
       scheduleRefresh
     )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'reactions',
+        filter: `room_id=eq.${roomId}`,
+      },
+      scheduleRefresh
+    )
     .subscribe((status) => {
       if (disposed) return;
       if (status === 'SUBSCRIBED') {
@@ -653,6 +701,315 @@ export async function saveScoringMode(
     .from('rooms')
     .update({ scoring_mode: scoringMode })
     .eq('id', roomId);
+
+  if (error) {
+    throw normalizeError(error);
+  }
+}
+
+// ================= PHASE 3: QUICK MATCH & SAFETY APIS =================
+
+export async function findQuickMatch(
+  prefs: Preferences,
+  mode: MatchMode,
+  resetTimer = false,
+  mockUserIdOverride?: string
+): Promise<QuickMatchResult> {
+  if (!isSupabaseConfigured()) {
+    const uid = mockUserIdOverride ?? 'mock-quick-user';
+    const existing = mockQueue.get(uid);
+    if (!resetTimer && existing?.status === 'matched' && existing.roomCode) {
+      return {
+        matched: true,
+        roomId: existing.roomCode,
+        roomCode: existing.roomCode,
+        role: 'B',
+        matchScore: 100,
+        partnerName: 'Travel Partner',
+      };
+    }
+
+    const startedAt =
+      resetTimer || !existing || existing.status !== 'waiting'
+        ? Date.now()
+        : existing.createdAt;
+
+    mockQueue.set(uid, {
+      userId: uid,
+      displayName: prefs.name || getOrCreateDisplayName(),
+      prefs: structuredClone(prefs),
+      mode,
+      createdAt: startedAt,
+      status: 'waiting',
+      roomCode: null,
+    });
+
+    const elapsed = (Date.now() - startedAt) / 1000;
+    const threshold = getMatchThreshold(elapsed);
+
+    let bestPartnerId: string | null = null;
+    let bestScore = -1;
+    for (const [candidateId, candidate] of mockQueue.entries()) {
+      if (
+        candidateId === uid ||
+        candidate.status !== 'waiting' ||
+        candidate.mode !== mode ||
+        !areRegionsCompatible(prefs, candidate.prefs)
+      ) {
+        continue;
+      }
+      const score = computeMatchSimilarity(prefs, candidate.prefs, mode);
+      if (score >= threshold && score > bestScore) {
+        bestScore = score;
+        bestPartnerId = candidateId;
+      }
+    }
+
+    if (!bestPartnerId) {
+      return {
+        matched: false,
+        roomId: null,
+        roomCode: null,
+        role: null,
+        matchScore: 0,
+        partnerName: null,
+      };
+    }
+
+    const partner = mockQueue.get(bestPartnerId)!;
+    let code = generateMockCode();
+    while (mockRooms.has(code)) {
+      code = generateMockCode();
+    }
+
+    mockRooms.set(code, {
+      id: code,
+      code,
+      participants: [
+        {
+          role: 'A',
+          userId: uid,
+          displayName: prefs.name || 'Swift Falcon',
+          joinedAt: new Date().toISOString(),
+        },
+        {
+          role: 'B',
+          userId: partner.userId,
+          displayName: partner.displayName,
+          joinedAt: new Date().toISOString(),
+        },
+      ],
+      prefsA: structuredClone(prefs),
+      prefsB: structuredClone(partner.prefs),
+      readyA: true,
+      readyB: true,
+      sectionsA: computeSectionProgress(prefs),
+      sectionsB: computeSectionProgress(partner.prefs),
+      chosenDestinationId: null,
+      scoringMode: 'average',
+      itinerary: [],
+      reactions: [],
+    });
+
+    mockQueue.get(uid)!.status = 'matched';
+    mockQueue.get(uid)!.roomCode = code;
+    partner.status = 'matched';
+    partner.roomCode = code;
+
+    return {
+      matched: true,
+      roomId: code,
+      roomCode: code,
+      role: 'A',
+      matchScore: bestScore,
+      partnerName: partner.displayName,
+    };
+  }
+
+  const user = await ensureAnonymousUser();
+  const displayName = getOrCreateDisplayName();
+  const supabase = getSupabaseClient();
+
+  // Keep anonymous display name as traveler name in quick match
+  const safePrefs: Preferences = {
+    ...prefs,
+    name: displayName,
+  };
+
+  const { data, error } = await supabase.rpc('find_match', {
+    p_preferences: safePrefs,
+    p_mode: mode,
+    p_display_name: displayName,
+    p_reset_timer: resetTimer,
+  });
+
+  if (error || !data || !Array.isArray(data) || data.length === 0) {
+    throw normalizeError(error ?? new Error('Quick match lookup failed'));
+  }
+
+  const row = data[0] as {
+    matched: boolean;
+    room_id: string | null;
+    room_code: string | null;
+    role: PersonRole | null;
+    match_score: number;
+    partner_name: string | null;
+  };
+
+  if (row.matched && row.room_id && row.room_code) {
+    roomIdByCode.set(row.room_code, row.room_id);
+  }
+
+  void user;
+  return {
+    matched: Boolean(row.matched),
+    roomId: row.room_id,
+    roomCode: row.room_code,
+    role: row.role,
+    matchScore: Number(row.match_score ?? 0),
+    partnerName: row.partner_name,
+  };
+}
+
+export async function cancelQuickMatch(mockUserIdOverride?: string): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    const uid = mockUserIdOverride ?? 'mock-quick-user';
+    const entry = mockQueue.get(uid);
+    if (entry && entry.status === 'waiting') {
+      entry.status = 'cancelled';
+    }
+    return;
+  }
+
+  const supabase = getSupabaseClient();
+  const { error } = await supabase.rpc('cancel_match');
+  if (error) {
+    throw normalizeError(error);
+  }
+}
+
+export async function subscribeToMatchQueue(
+  onMatched: (result: QuickMatchResult) => void
+): Promise<() => void> {
+  if (!isSupabaseConfigured()) {
+    return () => {};
+  }
+
+  const user = await ensureAnonymousUser();
+  const supabase = getSupabaseClient();
+  let disposed = false;
+
+  const channel = supabase
+    .channel(`match-queue-${user.id}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'match_queue',
+        filter: `user_id=eq.${user.id}`,
+      },
+      (payload) => {
+        if (disposed) return;
+        const nextRow = payload.new as {
+          status?: string;
+          matched_room_id?: string | null;
+          matched_room_code?: string | null;
+        };
+        if (
+          nextRow.status === 'matched' &&
+          nextRow.matched_room_id &&
+          nextRow.matched_room_code
+        ) {
+          roomIdByCode.set(nextRow.matched_room_code, nextRow.matched_room_id);
+          onMatched({
+            matched: true,
+            roomId: nextRow.matched_room_id,
+            roomCode: nextRow.matched_room_code,
+            role: 'B',
+            matchScore: 100,
+            partnerName: null,
+          });
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    disposed = true;
+    void supabase.removeChannel(channel);
+  };
+}
+
+export async function sendReaction(
+  code: string,
+  role: PersonRole,
+  targetId: string,
+  reaction: ReactionType
+): Promise<void> {
+  const normCode = code.trim().toUpperCase();
+
+  if (!isSupabaseConfigured()) {
+    const room = mockRooms.get(normCode);
+    if (!room) throw new Error(`Room "${normCode}" not found.`);
+    const list = room.reactions ?? [];
+    const uid = `mock-user-${role.toLowerCase()}`;
+    const idx = list.findIndex(
+      (r) => r.targetId === targetId && r.userId === uid
+    );
+    if (idx >= 0) {
+      list[idx].reaction = reaction;
+    } else {
+      list.push({ targetId, role, userId: uid, reaction });
+    }
+    room.reactions = list;
+    notifyMockRoom(normCode);
+    return;
+  }
+
+  const roomId = roomIdByCode.get(normCode);
+  if (!roomId) throw new Error(`Room "${normCode}" is not initialized.`);
+
+  const user = await ensureAnonymousUser();
+  const supabase = getSupabaseClient();
+
+  const { error } = await supabase.from('reactions').upsert(
+    {
+      room_id: roomId,
+      user_id: user.id,
+      role,
+      target_id: targetId,
+      reaction,
+    },
+    { onConflict: 'room_id,user_id,target_id' }
+  );
+
+  if (error) {
+    throw normalizeError(error);
+  }
+}
+
+export async function submitReport(
+  code: string,
+  reason: string
+): Promise<void> {
+  const normCode = code.trim().toUpperCase();
+
+  if (!isSupabaseConfigured()) {
+    return;
+  }
+
+  const roomId = roomIdByCode.get(normCode);
+  if (!roomId) throw new Error(`Room "${normCode}" is not initialized.`);
+
+  const user = await ensureAnonymousUser();
+  const supabase = getSupabaseClient();
+
+  const { error } = await supabase.from('reports').insert({
+    room_id: roomId,
+    reporter_user_id: user.id,
+    reason,
+  });
 
   if (error) {
     throw normalizeError(error);

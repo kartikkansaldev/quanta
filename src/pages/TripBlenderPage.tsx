@@ -9,6 +9,7 @@ import {
   Copy,
   Dice5,
   FileText,
+  Flag,
   Globe2,
   Home,
   Link2,
@@ -17,6 +18,7 @@ import {
   LogOut,
   PlusCircle,
   RefreshCw,
+  Shuffle,
   SlidersHorizontal,
   Sparkles,
   Users,
@@ -24,8 +26,10 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {
+  cancelQuickMatch,
   computeSectionProgress,
   createRoom,
+  findQuickMatch,
   getDestinations,
   joinRoom,
   leaveRoom,
@@ -33,24 +37,31 @@ import {
   saveItinerary,
   savePreferences,
   saveScoringMode,
+  sendReaction,
+  submitReport,
+  subscribeToMatchQueue,
   subscribeToRoom,
 } from '../data/api';
 import { calculateCostEstimate, resolveTripLength } from '../lib/cost';
 import { buildItinerary } from '../lib/itinerary';
 import { getRelaxationSuggestions, scoreDestinations } from '../lib/scoring';
-import { getOrCreateDisplayName } from '../lib/supabase';
+import { getOrCreateDisplayName, isSupabaseConfigured } from '../lib/supabase';
 import { CostBreakdown } from '../components/CostBreakdown';
 import { DestinationCard } from '../components/DestinationCard';
 import { ItineraryBoard } from '../components/ItineraryBoard';
 import { PreferencePanel } from '../components/PreferencePanel';
+import { QuickMatchSearch } from '../components/QuickMatchSearch';
 import { ResultsMap } from '../components/ResultsMap';
+import { ReactionBar, ReportModal } from '../components/SafetyBar';
 import { Stepper } from '../components/Stepper';
 import type {
   Destination,
   ItineraryDay,
+  MatchMode,
   ParticipantInfo,
   PersonRole,
   Preferences,
+  ReactionType,
   RoomState,
   RoomSyncStatus,
   ScoringMode,
@@ -125,6 +136,18 @@ export function TripBlenderPage() {
   const [step, setStep] = useState<WizardStep>('preferences');
   const [surpriseMessage, setSurpriseMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // Phase 3: Quick Match & Safety state
+  const [lobbyMode, setLobbyMode] = useState<'private' | 'quick'>('private');
+  const [quickPrefs, setQuickPrefs] = useState<Preferences>(() =>
+    createDefaultPrefs('A', getOrCreateDisplayName())
+  );
+  const [matchMode, setMatchMode] = useState<MatchMode>('similar');
+  const [isSearchingMatch, setIsSearchingMatch] = useState(false);
+  const [searchElapsed, setSearchElapsed] = useState(0);
+  const [searchTimedOut, setSearchTimedOut] = useState(false);
+  const [matchBanner, setMatchBanner] = useState<string | null>(null);
+  const [showReportModal, setShowReportModal] = useState(false);
 
   const hadPartnerRef = useRef(false);
   const autoAdvancedRef = useRef(false);
@@ -402,6 +425,180 @@ export function TripBlenderPage() {
     }
   };
 
+  const enterMatchedRoom = useCallback(
+    async (matchedCode: string, matchScore?: number, partnerName?: string | null) => {
+      try {
+        const joined = await joinRoom(matchedCode);
+        const rolePrefs =
+          joined.myRole === 'A' ? joined.prefsA : joined.prefsB;
+        setIsSearchingMatch(false);
+        setSearchTimedOut(false);
+        setMyDisplayName(joined.myDisplayName);
+        setMyRole(joined.myRole);
+        setRoomCode(joined.code);
+        setRoomState(joined);
+        setMyPrefs(
+          rolePrefs ?? createDefaultPrefs(joined.myRole, joined.myDisplayName)
+        );
+        setMyReady(true);
+        hadPartnerRef.current = true;
+        autoAdvancedRef.current = true;
+        setPartnerLeftNotice(false);
+        setStep('results');
+        const partnerLabel =
+          partnerName ??
+          joined.participants.find((p) => p.role !== joined.myRole)
+            ?.displayName ??
+          'Travel Partner';
+        setMatchBanner(
+          matchScore && matchScore > 0
+            ? `Matched with ${partnerLabel} (${matchScore}% ${matchMode === 'opposite' ? 'opposite-tastes' : 'taste'} compatibility)!`
+            : `Matched with ${partnerLabel}!`
+        );
+      } catch (err) {
+        setIsSearchingMatch(false);
+        setLobbyError(
+          err instanceof Error ? err.message : 'Could not enter matched room.'
+        );
+      }
+    },
+    [matchMode]
+  );
+
+  // Quick Match searching: 1s elapsed timer + 4s atomic poll + Realtime listener
+  useEffect(() => {
+    if (!isSearchingMatch || searchTimedOut) return;
+
+    let cancelled = false;
+    let unsubQueue: (() => void) | null = null;
+
+    void subscribeToMatchQueue((result) => {
+      if (!cancelled && result.matched && result.roomCode) {
+        void enterMatchedRoom(
+          result.roomCode,
+          result.matchScore,
+          result.partnerName
+        );
+      }
+    }).then((unsub) => {
+      if (cancelled) {
+        unsub();
+      } else {
+        unsubQueue = unsub;
+      }
+    });
+
+    const secTimer = window.setInterval(() => {
+      setSearchElapsed((prev) => {
+        const next = prev + 1;
+        if (next >= 60) {
+          setSearchTimedOut(true);
+        }
+        return next;
+      });
+    }, 1000);
+
+    const pollTimer = window.setInterval(() => {
+      void findQuickMatch(quickPrefs, matchMode, false)
+        .then((res) => {
+          if (!cancelled && res.matched && res.roomCode) {
+            void enterMatchedRoom(
+              res.roomCode,
+              res.matchScore,
+              res.partnerName
+            );
+          }
+        })
+        .catch(() => {
+          // Keep polling silently while searching
+        });
+    }, 4000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(secTimer);
+      window.clearInterval(pollTimer);
+      if (unsubQueue) unsubQueue();
+    };
+  }, [isSearchingMatch, searchTimedOut, quickPrefs, matchMode, enterMatchedRoom]);
+
+  const handleStartQuickMatch = async (resetTimer = true) => {
+    setLobbyError(null);
+    setSearchElapsed(0);
+    setSearchTimedOut(false);
+    setIsSearchingMatch(true);
+    try {
+      const res = await findQuickMatch(quickPrefs, matchMode, resetTimer);
+      if (res.matched && res.roomCode) {
+        await enterMatchedRoom(res.roomCode, res.matchScore, res.partnerName);
+      }
+    } catch (err) {
+      setIsSearchingMatch(false);
+      setLobbyError(
+        err instanceof Error ? err.message : 'Quick Match search failed.'
+      );
+    }
+  };
+
+  const handleCancelQuickMatch = async () => {
+    setIsSearchingMatch(false);
+    setSearchTimedOut(false);
+    setSearchElapsed(0);
+    try {
+      await cancelQuickMatch();
+    } catch {
+      // Ignore cancel cleanup errors
+    }
+  };
+
+  const handleCreatePrivateFromSearch = async () => {
+    await handleCancelQuickMatch();
+    setLobbyActionLoading('create');
+    setLobbyError(null);
+    try {
+      const created = await createRoom();
+      const prefsToUse: Preferences = {
+        ...quickPrefs,
+        name: created.displayName,
+      };
+      setMyDisplayName(created.displayName);
+      setMyRole(created.role);
+      setRoomCode(created.code);
+      setMyPrefs(prefsToUse);
+      setMyReady(false);
+      hadPartnerRef.current = false;
+      autoAdvancedRef.current = false;
+      setPartnerLeftNotice(false);
+      setStep('preferences');
+      await savePreferences(created.code, created.role, prefsToUse, {
+        isReady: false,
+      });
+    } catch (err) {
+      setLobbyError(
+        err instanceof Error ? err.message : 'Could not create private room.'
+      );
+    } finally {
+      setLobbyActionLoading(null);
+    }
+  };
+
+  const handleReact = async (reaction: ReactionType) => {
+    if (!roomCode || !myRole || !activeDestination) return;
+    setActionError(null);
+    try {
+      await sendReaction(
+        roomCode,
+        myRole,
+        activeDestination.destination.id,
+        reaction
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to save reaction.'
+      );
+    }
+  };
+
   const handleLeaveRoom = async () => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
@@ -421,6 +618,8 @@ export function TripBlenderPage() {
     setMyReady(false);
     setPartnerLeftNotice(false);
     setSurpriseMessage(null);
+    setMatchBanner(null);
+    setShowReportModal(false);
     setActionError(null);
     hadPartnerRef.current = false;
     autoAdvancedRef.current = false;
@@ -630,6 +829,19 @@ export function TripBlenderPage() {
         </header>
 
         <main className="mx-auto mt-8 max-w-4xl px-4 sm:px-6">
+          {!isSupabaseConfigured() && (
+            <div className="mb-5 flex items-start gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <span>
+                Supabase is not configured in this build
+                (<code className="font-mono">VITE_SUPABASE_URL</code> /{' '}
+                <code className="font-mono">VITE_SUPABASE_ANON_KEY</code>{' '}
+                missing). Rooms will only work inside this single browser tab
+                until those env vars are added and redeployed.
+              </span>
+            </div>
+          )}
+
           {lobbyError && (
             <div className="mb-5 flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -637,99 +849,210 @@ export function TripBlenderPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            {/* Create Trip */}
-            <section className="flex flex-col justify-between rounded-2xl border border-cyan-200/80 bg-white p-6 shadow-sm">
-              <div>
-                <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-[#0E7490]">
-                  <PlusCircle className="h-5 w-5" />
-                </div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Start a New Trip Room
-                </h2>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Create a private room with an unguessable code and share it
-                  with your travel partner. Both devices stay synced in real
-                  time.
-                </p>
+          {isSearchingMatch ? (
+            <QuickMatchSearch
+              mode={matchMode}
+              elapsedSeconds={searchElapsed}
+              timedOut={searchTimedOut}
+              onCancel={() => void handleCancelQuickMatch()}
+              onRetry={() => void handleStartQuickMatch(true)}
+              onCreatePrivateRoom={() => void handleCreatePrivateFromSearch()}
+            />
+          ) : (
+            <div className="space-y-6">
+              {/* Mode switcher: Private Room vs Quick Match */}
+              <div className="mx-auto flex max-w-md rounded-2xl border border-amber-200/80 bg-white p-1.5 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setLobbyMode('private')}
+                  className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                    lobbyMode === 'private'
+                      ? 'bg-[#0E7490] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Private Room Code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLobbyMode('quick')}
+                  className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                    lobbyMode === 'quick'
+                      ? 'bg-[#EA580C] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Quick Match Partner
+                </button>
               </div>
 
-              <button
-                type="button"
-                disabled={lobbyActionLoading !== null}
-                onClick={() => void handleCreateTrip()}
-                className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0E7490] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-cyan-800 disabled:opacity-60"
-              >
-                {lobbyActionLoading === 'create' ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Creating room...
-                  </>
-                ) : (
-                  <>
-                    Create trip
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            </section>
+              {lobbyMode === 'private' ? (
+                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                  {/* Create Trip */}
+                  <section className="flex flex-col justify-between rounded-2xl border border-cyan-200/80 bg-white p-6 shadow-sm">
+                    <div>
+                      <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-[#0E7490]">
+                        <PlusCircle className="h-5 w-5" />
+                      </div>
+                      <h2 className="text-lg font-bold text-slate-900">
+                        Start a New Trip Room
+                      </h2>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                        Create a private room with an unguessable code and share
+                        it with your travel partner. Both devices stay synced in
+                        real time.
+                      </p>
+                    </div>
 
-            {/* Join Trip */}
-            <section className="flex flex-col justify-between rounded-2xl border border-orange-200/80 bg-white p-6 shadow-sm">
-              <form onSubmit={(e) => void handleJoinTrip(e)} className="flex h-full flex-col justify-between">
-                <div>
-                  <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#EA580C]">
-                    <Users className="h-5 w-5" />
-                  </div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    Join Partner’s Trip
-                  </h2>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                    Enter the room code shared by your partner (for example{' '}
-                    <span className="font-mono font-semibold">TRIP-48K2P9</span>
-                    ) to enter your preferences privately.
-                  </p>
+                    <button
+                      type="button"
+                      disabled={lobbyActionLoading !== null}
+                      onClick={() => void handleCreateTrip()}
+                      className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0E7490] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-cyan-800 disabled:opacity-60"
+                    >
+                      {lobbyActionLoading === 'create' ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Creating room...
+                        </>
+                      ) : (
+                        <>
+                          Create trip
+                          <ArrowRight className="h-4 w-4" />
+                        </>
+                      )}
+                    </button>
+                  </section>
 
-                  <label
-                    htmlFor="room-code-input"
-                    className="mt-4 mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-                  >
-                    Room Code
-                  </label>
-                  <input
-                    id="room-code-input"
-                    type="text"
-                    value={joinCodeInput}
-                    onChange={(e) =>
-                      setJoinCodeInput(e.target.value.toUpperCase())
+                  {/* Join Trip */}
+                  <section className="flex flex-col justify-between rounded-2xl border border-orange-200/80 bg-white p-6 shadow-sm">
+                    <form
+                      onSubmit={(e) => void handleJoinTrip(e)}
+                      className="flex h-full flex-col justify-between"
+                    >
+                      <div>
+                        <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#EA580C]">
+                          <Users className="h-5 w-5" />
+                        </div>
+                        <h2 className="text-lg font-bold text-slate-900">
+                          Join Partner’s Trip
+                        </h2>
+                        <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                          Enter the room code shared by your partner (for
+                          example{' '}
+                          <span className="font-mono font-semibold">
+                            TRIP-48K2P9
+                          </span>
+                          ) to enter your preferences privately.
+                        </p>
+
+                        <label
+                          htmlFor="room-code-input"
+                          className="mt-4 mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600"
+                        >
+                          Room Code
+                        </label>
+                        <input
+                          id="room-code-input"
+                          type="text"
+                          value={joinCodeInput}
+                          onChange={(e) =>
+                            setJoinCodeInput(e.target.value.toUpperCase())
+                          }
+                          placeholder="TRIP-XXXXXX"
+                          className="w-full rounded-xl border border-slate-200 bg-[#FAF6F0]/70 px-3.5 py-2.5 font-mono text-sm font-bold uppercase tracking-wider text-slate-900 outline-none transition focus:border-[#EA580C] focus:bg-white"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={
+                          lobbyActionLoading !== null || !joinCodeInput.trim()
+                        }
+                        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-55"
+                      >
+                        {lobbyActionLoading === 'join' ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Joining room...
+                          </>
+                        ) : (
+                          <>
+                            Join trip
+                            <ArrowRight className="h-4 w-4" />
+                          </>
+                        )}
+                      </button>
+                    </form>
+                  </section>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {/* Match mode & Find partner bar */}
+                  <section className="rounded-2xl border border-orange-200/80 bg-white p-5 shadow-sm">
+                    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Shuffle className="h-4 w-4 text-[#EA580C]" />
+                          <h2 className="text-base font-bold text-slate-900">
+                            Quick Match Random Pairing
+                          </h2>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          Fill in your travel tastes below and pair with another
+                          waiting traveler anonymously (preset reactions only).
+                        </p>
+                      </div>
+
+                      <div className="inline-flex rounded-xl bg-[#FAF6F0] p-1">
+                        <button
+                          type="button"
+                          onClick={() => setMatchMode('similar')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            matchMode === 'similar'
+                              ? 'bg-[#0E7490] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Match with similar tastes
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMatchMode('opposite')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            matchMode === 'opposite'
+                              ? 'bg-[#EA580C] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Match with opposite tastes
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void handleStartQuickMatch(true)}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 sm:w-auto"
+                      >
+                        <Shuffle className="h-4 w-4" />
+                        Find a travel partner
+                      </button>
+                    </div>
+                  </section>
+
+                  <PreferencePanel
+                    role="A"
+                    preferences={quickPrefs}
+                    onChange={(updated) =>
+                      setQuickPrefs({ ...updated, name: myDisplayName })
                     }
-                    placeholder="TRIP-XXXXXX"
-                    className="w-full rounded-xl border border-slate-200 bg-[#FAF6F0]/70 px-3.5 py-2.5 font-mono text-sm font-bold uppercase tracking-wider text-slate-900 outline-none transition focus:border-[#EA580C] focus:bg-white"
                   />
                 </div>
-
-                <button
-                  type="submit"
-                  disabled={
-                    lobbyActionLoading !== null || !joinCodeInput.trim()
-                  }
-                  className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-55"
-                >
-                  {lobbyActionLoading === 'join' ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Joining room...
-                    </>
-                  ) : (
-                    <>
-                      Join trip
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
-              </form>
-            </section>
-          </div>
+              )}
+            </div>
+          )}
         </main>
       </div>
     );
@@ -808,11 +1131,20 @@ export function TripBlenderPage() {
 
               <button
                 type="button"
+                onClick={() => setShowReportModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500/40"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                Report
+              </button>
+
+              <button
+                type="button"
                 onClick={() => void handleLeaveRoom()}
                 className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Leave
+                Leave trip
               </button>
             </div>
           </div>
@@ -852,6 +1184,22 @@ export function TripBlenderPage() {
           <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{actionError}</span>
+          </div>
+        )}
+
+        {matchBanner && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
+            <span className="inline-flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-emerald-600" />
+              {matchBanner}
+            </span>
+            <button
+              type="button"
+              onClick={() => setMatchBanner(null)}
+              className="text-[11px] underline opacity-75 hover:opacity-100"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
@@ -1160,6 +1508,18 @@ export function TripBlenderPage() {
                   ))}
                 </div>
 
+                {activeDestination && myRole && (
+                  <ReactionBar
+                    targetId={activeDestination.destination.id}
+                    destinationName={activeDestination.destination.name}
+                    myRole={myRole}
+                    reactions={roomState?.reactions ?? []}
+                    nameA={nameA}
+                    nameB={nameB}
+                    onReact={(reaction) => void handleReact(reaction)}
+                  />
+                )}
+
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <ResultsMap
                     destinations={mapDestinations}
@@ -1290,6 +1650,14 @@ export function TripBlenderPage() {
           </div>
         )}
       </main>
+
+      {showReportModal && roomCode && (
+        <ReportModal
+          onClose={() => setShowReportModal(false)}
+          onSubmit={(reason) => submitReport(roomCode, reason)}
+          onLeaveAfterReport={handleLeaveRoom}
+        />
+      )}
     </div>
   );
 }

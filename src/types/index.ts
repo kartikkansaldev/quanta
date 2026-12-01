@@ -140,6 +140,26 @@ export interface SectionProgress {
 
 export type RoomSyncStatus = 'connected' | 'reconnecting' | 'disconnected';
 
+export type MatchMode = 'similar' | 'opposite';
+
+export type ReactionType = 'like' | 'love_it' | 'not_for_me';
+
+export interface ReactionEntry {
+  targetId: string;
+  role: PersonRole;
+  userId: string;
+  reaction: ReactionType;
+}
+
+export interface QuickMatchResult {
+  matched: boolean;
+  roomId: string | null;
+  roomCode: string | null;
+  role: PersonRole | null;
+  matchScore: number;
+  partnerName: string | null;
+}
+
 export interface RoomState {
   id?: string;
   code: string;
@@ -153,6 +173,7 @@ export interface RoomState {
   chosenDestinationId: string | null;
   scoringMode: ScoringMode;
   itinerary: ItineraryDay[];
+  reactions?: ReactionEntry[];
 }
 
 export type WizardStep = 'preferences' | 'results' | 'itinerary';

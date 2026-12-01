@@ -28,8 +28,8 @@ Two travelers enter their preferences on their own devices, find destinations in
 
 3. **Initialize the Supabase database**:
    - Open your Supabase project → **SQL Editor**.
-   - Paste and run the full contents of [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql).
-     This creates all tables (`rooms`, `participants`, `preferences`, `destinations`, `itineraries`, `reports`), enables RLS, enforces the max-2-participants database trigger, enables Realtime, and seeds the 30 India & International destinations.
+   - Paste and run [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) (tables, RLS, max-2 participant trigger, Realtime, and 30 seeded destinations).
+   - Then paste and run [`supabase/migrations/002_phase3_quick_match.sql`](supabase/migrations/002_phase3_quick_match.sql) (Quick Match queue, atomic `find_match()`, preset reactions, and Realtime).
    - Go to **Authentication → Providers → Anonymous Sign-Ins** and enable **Allow anonymous sign-ins**.
 
 4. **Run the dev server (LAN-accessible for phone testing)**:
