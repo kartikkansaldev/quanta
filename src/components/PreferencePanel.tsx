@@ -1,5 +1,6 @@
 import { ORIGIN_CITIES } from '../lib/cost';
 import { formatINR } from '../lib/currency';
+import { extractVibesFromNote } from '../lib/noteToVibes';
 import type {
   Climate,
   Dealbreaker,
@@ -15,6 +16,7 @@ interface PreferencePanelProps {
   role: PersonRole;
   preferences: Preferences;
   onChange: (updated: Preferences) => void;
+  allowNoteInput?: boolean;
 }
 
 const REGION_OPTIONS: Array<{ value: RegionPreference; label: string }> = [
@@ -54,7 +56,9 @@ export function PreferencePanel({
   role,
   preferences,
   onChange,
+  allowNoteInput = true,
 }: PreferencePanelProps) {
+  const detectedNoteVibes = extractVibesFromNote(preferences.note);
   const isA = role === 'A';
   const accentBadge = isA
     ? 'bg-[#0E7490] text-white'
@@ -310,6 +314,42 @@ export function PreferencePanel({
             })}
           </div>
         </div>
+
+        {/* Optional preference note (auto-extracts extra vibe tags) */}
+        {allowNoteInput && (
+          <div>
+            <label
+              htmlFor={`note-${role}`}
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600"
+            >
+              Style note (optional)
+            </label>
+            <input
+              id={`note-${role}`}
+              type="text"
+              maxLength={140}
+              value={preferences.note ?? ''}
+              placeholder="e.g. quiet but good food"
+              onChange={(e) =>
+                onChange({ ...preferences, note: e.target.value })
+              }
+              className="w-full rounded-xl border border-slate-200 bg-[#FAF6F0]/60 px-3 py-2 text-xs text-slate-900 outline-none transition focus:border-[#0E7490] focus:bg-white"
+            />
+            {detectedNoteVibes.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                <span>Detected vibes:</span>
+                {detectedNoteVibes.map((v) => (
+                  <span
+                    key={v}
+                    className="rounded-full bg-cyan-50 px-2 py-0.5 font-semibold capitalize text-[#0E7490]"
+                  >
+                    {v}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Priority Weights */}
         <div className="rounded-xl bg-[#FAF6F0]/80 p-3">

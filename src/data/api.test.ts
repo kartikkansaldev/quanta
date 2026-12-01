@@ -3,6 +3,7 @@ import {
   cancelQuickMatch,
   computeSectionProgress,
   createRoom,
+  fetchTripExplanations,
   findQuickMatch,
   getDestinations,
   joinRoom,
@@ -14,6 +15,8 @@ import {
   sendReaction,
   subscribeToRoom,
 } from './api';
+import { scoreDestinations } from '../lib/scoring';
+import { DESTINATIONS } from './destinations';
 import type { ItineraryDay, Preferences } from '../types';
 
 const samplePrefs: Preferences = {
@@ -162,5 +165,22 @@ describe('Data layer (api.ts) in local fallback mode', () => {
     const waiting = await findQuickMatch(user1Prefs, 'opposite', true, 'u-3');
     expect(waiting.matched).toBe(false);
     await cancelQuickMatch('u-3');
+  });
+
+  it('returns null gracefully from fetchTripExplanations when Supabase is unconfigured', async () => {
+    const top3 = scoreDestinations(
+      samplePrefs,
+      samplePrefs,
+      DESTINATIONS,
+      'average'
+    ).slice(0, 3);
+
+    const res = await fetchTripExplanations({
+      top3,
+      vibesA: samplePrefs.vibes,
+      vibesB: samplePrefs.vibes,
+      notesA: 'quiet cafes',
+    });
+    expect(res).toBeNull();
   });
 });

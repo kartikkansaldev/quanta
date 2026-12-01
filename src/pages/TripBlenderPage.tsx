@@ -29,6 +29,7 @@ import {
   cancelQuickMatch,
   computeSectionProgress,
   createRoom,
+  fetchTripExplanations,
   findQuickMatch,
   getDestinations,
   joinRoom,
@@ -55,6 +56,7 @@ import { ResultsMap } from '../components/ResultsMap';
 import { ReactionBar, ReportModal } from '../components/SafetyBar';
 import { Stepper } from '../components/Stepper';
 import type {
+  AiDestinationExplanation,
   Destination,
   ItineraryDay,
   MatchMode,
@@ -148,6 +150,9 @@ export function TripBlenderPage() {
   const [searchTimedOut, setSearchTimedOut] = useState(false);
   const [matchBanner, setMatchBanner] = useState<string | null>(null);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [aiExplanations, setAiExplanations] = useState<
+    Record<string, AiDestinationExplanation>
+  >({});
 
   const hadPartnerRef = useRef(false);
   const autoAdvancedRef = useRef(false);
@@ -357,6 +362,47 @@ export function TripBlenderPage() {
       activeItinerary
     );
   }, [activeDestination, prefsA, prefsB, tripLength, activeItinerary]);
+
+  // Phase 4: Enhance template explanations asynchronously via explain-trip Edge Function
+  const explainKey = useMemo(() => {
+    if (!bothReady || !prefsA || !prefsB || top3.length === 0) return '';
+    return JSON.stringify({
+      d: top3.map((x) => [x.destination.id, x.scoreA, x.scoreB]),
+      va: prefsA.vibes,
+      vb: prefsB.vibes,
+      na: prefsA.note ?? '',
+      nb: prefsB.note ?? '',
+    });
+  }, [bothReady, prefsA, prefsB, top3]);
+
+  useEffect(() => {
+    if (!explainKey || !prefsA || !prefsB || top3.length === 0) {
+      setAiExplanations({});
+      return;
+    }
+
+    let cancelled = false;
+    setAiExplanations({});
+
+    const timer = window.setTimeout(() => {
+      void fetchTripExplanations({
+        top3,
+        vibesA: prefsA.vibes,
+        vibesB: prefsB.vibes,
+        notesA: prefsA.note,
+        notesB: prefsB.note,
+      }).then((result) => {
+        if (!cancelled && result) {
+          setAiExplanations(result);
+        }
+      });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [explainKey]);
 
   const handleCreateTrip = async () => {
     setLobbyActionLoading('create');
@@ -620,6 +666,7 @@ export function TripBlenderPage() {
     setSurpriseMessage(null);
     setMatchBanner(null);
     setShowReportModal(false);
+    setAiExplanations({});
     setActionError(null);
     hadPartnerRef.current = false;
     autoAdvancedRef.current = false;
@@ -1045,6 +1092,7 @@ export function TripBlenderPage() {
                   <PreferencePanel
                     role="A"
                     preferences={quickPrefs}
+                    allowNoteInput={false}
                     onChange={(updated) =>
                       setQuickPrefs({ ...updated, name: myDisplayName })
                     }
@@ -1497,6 +1545,7 @@ export function TripBlenderPage() {
                       isSelected={
                         activeDestination?.destination.id === item.destination.id
                       }
+                      aiExplanation={aiExplanations[item.destination.id] ?? null}
                       onSelect={() =>
                         void handleSelectDestination(item.destination.id)
                       }

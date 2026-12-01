@@ -8,9 +8,11 @@ import {
   ensureAnonymousUser,
   getOrCreateDisplayName,
   getSupabaseClient,
+  getSupabaseConfig,
   isSupabaseConfigured,
 } from '../lib/supabase';
 import type {
+  AiDestinationExplanation,
   Destination,
   ItineraryDay,
   MatchMode,
@@ -22,8 +24,10 @@ import type {
   ReactionType,
   RoomState,
   RoomSyncStatus,
+  ScoredDestination,
   ScoringMode,
   SectionProgress,
+  VibeTag,
 } from '../types';
 
 export function computeSectionProgress(
@@ -1013,5 +1017,90 @@ export async function submitReport(
 
   if (error) {
     throw normalizeError(error);
+  }
+}
+
+// ================= PHASE 4: LLM EXPLANATION EDGE FUNCTION =================
+
+export const EXPLAIN_TIMEOUT_MS = 5000;
+
+export interface ExplainTripInput {
+  top3: ScoredDestination[];
+  vibesA: VibeTag[];
+  vibesB: VibeTag[];
+  notesA?: string;
+  notesB?: string;
+}
+
+export async function fetchTripExplanations(
+  input: ExplainTripInput,
+  fetchImpl: typeof fetch = fetch
+): Promise<Record<string, AiDestinationExplanation> | null> {
+  if (!isSupabaseConfigured() || input.top3.length === 0) {
+    return null;
+  }
+
+  const { url, anonKey } = getSupabaseConfig();
+  const controller = new AbortController();
+  const timeoutId = globalThis.setTimeout(
+    () => controller.abort(),
+    EXPLAIN_TIMEOUT_MS
+  );
+
+  try {
+    await ensureAnonymousUser();
+    const supabase = getSupabaseClient();
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      return null;
+    }
+
+    // Send ONLY top 3 destinations, vibes, happiness scores, and optional notes.
+    const body = {
+      destinations: input.top3.slice(0, 3).map((item) => ({
+        id: item.destination.id,
+        name: item.destination.name,
+        country: item.destination.country,
+        vibes: item.destination.vibes,
+        scoreA: item.scoreA,
+        scoreB: item.scoreB,
+      })),
+      vibesA: input.vibesA,
+      vibesB: input.vibesB,
+      notesA: input.notesA?.trim() || undefined,
+      notesB: input.notesB?.trim() || undefined,
+    };
+
+    const res = await fetchImpl(`${url}/functions/v1/explain-trip`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      return null;
+    }
+
+    const json = (await res.json()) as {
+      source?: string;
+      explanations?: Record<string, AiDestinationExplanation> | null;
+    };
+
+    if (!json.explanations || typeof json.explanations !== 'object') {
+      return null;
+    }
+
+    return json.explanations;
+  } catch {
+    // On timeout (>5s), network error, or undeployed function, keep template text
+    return null;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
   }
 }

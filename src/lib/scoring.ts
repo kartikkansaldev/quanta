@@ -1,5 +1,6 @@
 import { calculateCostEstimate, resolveTripLength } from './cost';
 import { formatINR } from './currency';
+import { mergeVibesWithNote } from './noteToVibes';
 import type {
   Climate,
   Dealbreaker,
@@ -117,10 +118,11 @@ function scoreSinglePerson(
   vibeScore: number;
   matchedVibes: VibeTag[];
 } {
+  const effectiveVibes = mergeVibesWithNote(prefs.vibes, prefs.note);
   const climateScore = scoreClimate(prefs.climates, destination.climate);
   const budgetScore = scoreBudget(prefs.budget, estimatedCost);
   const { score: vibeScore, matched: matchedVibes } = scoreVibes(
-    prefs.vibes,
+    effectiveVibes,
     destination
   );
 

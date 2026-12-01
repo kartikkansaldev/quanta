@@ -1,6 +1,6 @@
-import { CheckCircle2, Globe2, Home, Plane, Scale, Sparkles, Sun, FileText } from 'lucide-react';
+import { CheckCircle2, FileText, Globe2, Home, Lightbulb, Plane, Scale, Sparkles, Sun } from 'lucide-react';
 import { formatINR } from '../lib/currency';
-import type { ScoredDestination } from '../types';
+import type { AiDestinationExplanation, ScoredDestination } from '../types';
 
 interface DestinationCardProps {
   item: ScoredDestination;
@@ -8,6 +8,7 @@ interface DestinationCardProps {
   nameA: string;
   nameB: string;
   isSelected: boolean;
+  aiExplanation?: AiDestinationExplanation | null;
   onSelect: () => void;
   onPlanItinerary: () => void;
 }
@@ -18,6 +19,7 @@ export function DestinationCard({
   nameA,
   nameB,
   isSelected,
+  aiExplanation,
   onSelect,
   onPlanItinerary,
 }: DestinationCardProps) {
@@ -151,10 +153,33 @@ export function DestinationCard({
           </div>
         </div>
 
-        {/* Explanation */}
-        <p className="mb-3 text-xs leading-relaxed text-slate-600">
-          {explanation}
-        </p>
+        {/* Explanation: always render template first; fade in AI explanation when available */}
+        {aiExplanation ? (
+          <div className="dtb-fade-in mb-3 space-y-2">
+            <div className="rounded-xl border border-cyan-100 bg-cyan-50/50 p-2.5">
+              <div className="mb-1 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#0E7490]">
+                <Sparkles className="h-3 w-3" />
+                Why this works for both
+              </div>
+              <p className="text-xs leading-relaxed text-slate-700">
+                {aiExplanation.summary}
+              </p>
+            </div>
+            {aiExplanation.compromiseTip && (
+              <div className="flex items-start gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-[11px] leading-snug text-amber-900">
+                <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#EA580C]" />
+                <span>
+                  <strong className="font-semibold">Compromise tip:</strong>{' '}
+                  {aiExplanation.compromiseTip}
+                </span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="mb-3 text-xs leading-relaxed text-slate-600">
+            {explanation}
+          </p>
+        )}
 
         {/* Informational visa/passport note for international destinations */}
         {isInternational && destination.visa_note && (

@@ -51,6 +51,7 @@ export interface Preferences {
   climates: Climate[];
   budget: number; // Total trip budget in INR per person
   vibes: VibeTag[]; // Max 3
+  note?: string; // Optional free-text preference note (private rooms)
   weights: PreferenceWeights;
   dealbreakers: Dealbreaker[];
   tripLength: TripLength;
@@ -95,6 +96,11 @@ export interface CostBreakdown {
   fitsBudgetB: boolean;
   percentOfBudgetA: number;
   percentOfBudgetB: number;
+}
+
+export interface AiDestinationExplanation {
+  summary: string;
+  compromiseTip: string | null;
 }
 
 export interface ScoredDestination {

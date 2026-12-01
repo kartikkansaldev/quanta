@@ -30,7 +30,9 @@ Two travelers enter their preferences on their own devices, find destinations in
    - Open your Supabase project → **SQL Editor**.
    - Paste and run [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) (tables, RLS, max-2 participant trigger, Realtime, and 30 seeded destinations).
    - Then paste and run [`supabase/migrations/002_phase3_quick_match.sql`](supabase/migrations/002_phase3_quick_match.sql) (Quick Match queue, atomic `find_match()`, preset reactions, and Realtime).
+   - Then paste and run [`supabase/migrations/003_phase4_explanations.sql`](supabase/migrations/003_phase4_explanations.sql) (LLM explanations cache and per-user rate limit table).
    - Go to **Authentication → Providers → Anonymous Sign-Ins** and enable **Allow anonymous sign-ins**.
+   - *(Optional Phase 4 LLM Explanations)*: Deploy the Edge Function [`supabase/functions/explain-trip/index.ts`](supabase/functions/explain-trip/index.ts) and set either `GEMINI_API_KEY` or `OPENAI_API_KEY` as a Supabase Edge Function secret (never in frontend `.env.local`). Without an LLM key, the app automatically keeps the built-in template explanations.
 
 4. **Run the dev server (LAN-accessible for phone testing)**:
    ```bash
