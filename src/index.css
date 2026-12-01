@@ -2,10 +2,318 @@
 @import "leaflet/dist/leaflet.css";
 
 @layer base {
+  :root {
+    --dtb-bg: #f8f9fb;
+    --dtb-warm-bg: #f6f7f2;
+    --dtb-teal: #0f9d8a;
+    --dtb-emerald: #047857;
+    --dtb-olive: #8fa83a;
+
+    /* Ink scale */
+    --ink-heading: #0e1a14;
+    --ink-body: #4a5a52;
+    --ink-hint: #8a978f;
+
+    /* Traveller A (olive-lime 50 -> 900) */
+    --a-50: #f7fae9;
+    --a-100: #eef4d8;
+    --a-200: #dceaa8;
+    --a-300: #c5db6b;
+    --a-400: #abc44c;
+    --a-500: #8fa83a;
+    --a-600: #6d8528;
+    --a-700: #4c641f;
+    --a-800: #2f4a1e;
+    --a-900: #1e3112;
+
+    /* Traveller B (sunset coral 50 -> 900) */
+    --b-50: #fff4f1;
+    --b-100: #ffe6df;
+    --b-200: #ffc5b5;
+    --b-300: #ff9b85;
+    --b-400: #fa7c65;
+    --b-500: #f2644e;
+    --b-600: #d64632;
+    --b-700: #b23524;
+    --b-800: #8e2a1c;
+    --b-900: #621d14;
+
+    /* Blend (teal 50 -> 900) */
+    --blend-50: #effcf9;
+    --blend-100: #ddf5f0;
+    --blend-200: #b3e8de;
+    --blend-300: #7fd6c6;
+    --blend-400: #3ebca7;
+    --blend-500: #0f9d8a;
+    --blend-600: #0b8372;
+    --blend-700: #047857;
+    --blend-800: #065f46;
+    --blend-900: #064e3b;
+  }
+
   body {
-    background-color: #faf6f0;
-    color: #1e293b;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: #f8f9fb;
+    color: var(--ink-heading);
+    font-family: "Outfit", "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
+}
+
+/* Frosted glassmorphism surfaces */
+.dtb-glass {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.dtb-glass-dark {
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+/* Tinted glass cards for Traveller A, Traveller B, and Blend */
+.dtb-glass-a {
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  border: 1px solid var(--a-100);
+  box-shadow:
+    0 20px 60px -20px rgba(197, 219, 107, 0.55),
+    0 8px 24px -12px rgba(14, 26, 20, 0.06);
+}
+
+.dtb-glass-b {
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  border: 1px solid var(--b-100);
+  box-shadow:
+    0 20px 60px -20px rgba(255, 155, 133, 0.55),
+    0 8px 24px -12px rgba(14, 26, 20, 0.06);
+}
+
+.dtb-glass-blend {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid var(--blend-100);
+  box-shadow:
+    0 22px 60px -22px rgba(15, 157, 138, 0.34),
+    0 8px 24px -12px rgba(14, 26, 20, 0.06);
+}
+
+/* Posterized halftone-like grain texture overlay */
+.dtb-halftone-grain {
+  background-image:
+    radial-gradient(rgba(10, 31, 28, 0.24) 0.75px, transparent 0.75px),
+    radial-gradient(rgba(255, 255, 255, 0.14) 0.55px, transparent 0.55px);
+  background-size: 4px 4px, 6px 6px;
+  background-position: 0 0, 2px 2px;
+}
+
+/* Subtle duotone treatment for Unsplash destination imagery */
+.dtb-duotone-card {
+  filter: saturate(0.88) contrast(1.06);
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), filter 0.4s ease;
+}
+
+.group:hover .dtb-duotone-card {
+  filter: saturate(1.04) contrast(1.08);
+}
+
+/* Spring chip/card pop */
+.dtb-spring {
+  transition:
+    transform 210ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 210ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease,
+    opacity 180ms ease;
+}
+
+/* Budget Range Slider (10px track + ring thumb + drag scale) */
+.dtb-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+
+.dtb-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 4px solid var(--slider-color, var(--blend-500));
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.9),
+    0 6px 16px var(--slider-glow, rgba(15, 157, 138, 0.35));
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease;
+}
+
+.dtb-range:hover::-webkit-slider-thumb,
+.dtb-range:active::-webkit-slider-thumb,
+.dtb-range:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.16);
+}
+
+.dtb-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 4px solid var(--slider-color, var(--blend-500));
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.9),
+    0 6px 16px var(--slider-glow, rgba(15, 157, 138, 0.35));
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease;
+}
+
+.dtb-range:hover::-moz-range-thumb,
+.dtb-range:active::-moz-range-thumb,
+.dtb-range:focus-visible::-moz-range-thumb {
+  transform: scale(1.16);
+}
+
+/* Trip-length slider: 26px thumb desktop, >=44px touch thumb on mobile, focus ring */
+.dtb-range-days::-webkit-slider-thumb {
+  width: 26px;
+  height: 26px;
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease;
+}
+
+.dtb-range-days::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease;
+}
+
+.dtb-range-days:focus-visible {
+  box-shadow: 0 0 0 4px rgba(15, 157, 138, 0.35);
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .dtb-range-days::-webkit-slider-thumb {
+    width: 44px;
+    height: 44px;
+  }
+
+  .dtb-range-days::-moz-range-thumb {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Blended orb pulse */
+@keyframes dtb-orb-pulse {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    box-shadow: 0 0 0 0 rgba(15, 157, 138, 0.28), 0 14px 30px -10px rgba(15, 157, 138, 0.4);
+  }
+  50% {
+    transform: scale(1.045) rotate(6deg);
+    box-shadow: 0 0 0 10px rgba(15, 157, 138, 0), 0 18px 36px -10px rgba(143, 168, 58, 0.42);
+  }
+}
+
+.dtb-blend-orb {
+  animation: dtb-orb-pulse 4.2s ease-in-out infinite;
+}
+
+/* Primary CTA diagonal shine sweep */
+.dtb-btn-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.dtb-btn-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-115%) skewX(-18deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 100%
+  );
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.dtb-btn-shine:hover::after {
+  transform: translateX(115%) skewX(-18deg);
+}
+
+/* Balance badge gentle pulse + celebration sparkle pop */
+@keyframes dtb-badge-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(15, 157, 138, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(15, 157, 138, 0);
+  }
+}
+
+.dtb-balance-pulse {
+  animation: dtb-badge-pulse 3s ease-in-out infinite;
+}
+
+@keyframes dtb-confetti-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.82);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dtb-confetti-pop {
+  animation: dtb-confetti-pop 480ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Scroll-triggered entrance helpers */
+.dtb-reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dtb-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtb-reveal,
+  .dtb-spring,
+  .dtb-blend-orb,
+  .dtb-balance-pulse,
+  .dtb-confetti-pop,
+  .dtb-range::-webkit-slider-thumb,
+  .dtb-range::-moz-range-thumb,
+  .dtb-btn-shine::after {
+    opacity: 1;
+    transform: none;
+    transition: none;
+    animation: none;
   }
 }
 
@@ -16,6 +324,6 @@
 }
 
 .leaflet-popup-content-wrapper {
-  border-radius: 14px;
-  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.18);
+  border-radius: 18px;
+  box-shadow: 0 14px 30px -8px rgba(15, 23, 42, 0.18);
 }

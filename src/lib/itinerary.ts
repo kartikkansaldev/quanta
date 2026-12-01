@@ -80,9 +80,11 @@ function classifyActivity(
 }
 
 /**
- * Builds a day-by-day itinerary for the chosen trip length, alternating Person A,
- * Person B, and shared picks while strictly enforcing that neither person exceeds
- * 60% of total activities.
+ * Builds a balanced day-by-day itinerary for 1 to 30 days.
+ * - Up to 7 days: uses unique destination activities distributed evenly.
+ * - 8-14 days: schedules 1-2 activities per day across all days.
+ * - 15-30 days: marks every 4th day as a Rest / free day and schedules 1-2
+ *   activities across active days while strictly capping either traveller at 60%.
  */
 export function buildItinerary(
   destination: Destination,
@@ -90,11 +92,37 @@ export function buildItinerary(
   prefsB: Preferences,
   tripLength: TripLength
 ): ItineraryDay[] {
-  // Aim for 2 activities on travel days or 2 per day up to available activities
-  const targetTotal = Math.min(
-    destination.activities.length,
-    Math.max(tripLength, tripLength === 3 ? 6 : tripLength === 5 ? 8 : 8)
-  );
+  const safeDays = Math.max(1, Math.min(30, Math.round(tripLength)));
+
+  const days: ItineraryDay[] = Array.from({ length: safeDays }, (_, i) => {
+    const dayNum = i + 1;
+    const isRestDay =
+      safeDays > 14 && dayNum > 1 && dayNum < safeDays && dayNum % 4 === 0;
+    return {
+      day: dayNum,
+      items: [],
+      ...(isRestDay ? { isRestDay: true } : {}),
+    };
+  });
+
+  const activeDays = days.filter((d) => !d.isRestDay);
+  if (destination.activities.length === 0) {
+    return days;
+  }
+
+  let targetTotal: number;
+  if (safeDays === 1) {
+    targetTotal = Math.min(destination.activities.length, 2);
+  } else if (safeDays <= 7) {
+    targetTotal = Math.min(
+      destination.activities.length,
+      Math.max(safeDays, safeDays <= 3 ? 6 : 8)
+    );
+  } else if (safeDays <= 14) {
+    targetTotal = Math.round(activeDays.length * 1.35);
+  } else {
+    targetTotal = Math.round(activeDays.length * 1.35);
+  }
 
   const poolA: Activity[] = [];
   const poolB: Activity[] = [];
@@ -108,15 +136,16 @@ export function buildItinerary(
   }
 
   const maxPerPerson = Math.floor(targetTotal * 0.6);
-  const selected: Array<{ activity: Activity; attribution: ActivityAttribution }> = [];
+  const selected: Array<{ activity: Activity; attribution: ActivityAttribution }> =
+    [];
   let countA = 0;
   let countB = 0;
 
   let idxA = 0;
   let idxB = 0;
   let idxS = 0;
+  let cycleRound = 0;
 
-  // Round-robin: A -> B -> Shared, respecting the 60% cap per person
   let turn = 0;
   while (selected.length < targetTotal) {
     const remainingA = idxA < poolA.length && countA < maxPerPerson;
@@ -124,13 +153,20 @@ export function buildItinerary(
     const remainingS = idxS < poolShared.length;
 
     if (!remainingA && !remainingB && !remainingS) {
-      // If one pool still has unused activities only blocked by 60% cap, promote as shared compromise
       if (idxA < poolA.length) {
         selected.push({ activity: poolA[idxA++], attribution: 'shared' });
         continue;
       }
       if (idxB < poolB.length) {
         selected.push({ activity: poolB[idxB++], attribution: 'shared' });
+        continue;
+      }
+      // For multi-week trips (> 8 items), start a fresh pass with varied pacing
+      if (selected.length < targetTotal && cycleRound < 6) {
+        idxA = 0;
+        idxB = 0;
+        idxS = 0;
+        cycleRound++;
         continue;
       }
       break;
@@ -158,7 +194,7 @@ export function buildItinerary(
     }
   }
 
-  // Final safety check: if total ended up smaller and A or B > 60%, convert excess to shared
+  // Final safety check: enforce <= 60% per person strictly
   const actualMax = Math.floor(selected.length * 0.6);
   let seenA = 0;
   let seenB = 0;
@@ -172,22 +208,21 @@ export function buildItinerary(
     }
   }
 
-  const days: ItineraryDay[] = Array.from({ length: tripLength }, (_, i) => ({
-    day: i + 1,
-    items: [],
-  }));
-
+  // Distribute evenly across active days (at most 2 activities per active day on long trips)
   selected.forEach((entry, index) => {
-    const dayIndex = index % tripLength;
+    const targetDay = activeDays[index % activeDays.length];
+    const isRepeat = index >= destination.activities.length;
     const item: ItineraryItem = {
       id: `${destination.id}-${entry.activity.id}-${index}`,
       activityId: entry.activity.id,
-      name: entry.activity.name,
+      name: isRepeat
+        ? `${entry.activity.name} (Slow pace revisit)`
+        : entry.activity.name,
       vibe: entry.activity.vibe,
-      cost: entry.activity.cost,
+      cost: isRepeat ? Math.round(entry.activity.cost * 0.4) : entry.activity.cost,
       attribution: entry.attribution,
     };
-    days[dayIndex].items.push(item);
+    targetDay.items.push(item);
   });
 
   return days;

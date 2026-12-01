@@ -30,7 +30,9 @@ export type Dealbreaker =
   | 'no_extreme_heat'
   | 'no_extreme_cold';
 
-export type TripLength = 3 | 5 | 7;
+export type TripLength = number;
+
+export type NightsMode = 'overnight' | 'ends_with_night' | 'same_day';
 
 export type ScoringMode = 'average' | 'no_one_unhappy';
 
@@ -54,6 +56,9 @@ export interface Preferences {
   weights: PreferenceWeights;
   dealbreakers: Dealbreaker[];
   tripLength: TripLength;
+  nightsMode?: NightsMode;
+  customNights?: number | null;
+  flexibleLength?: boolean;
 }
 
 export interface Activity {
@@ -80,6 +85,18 @@ export interface Destination {
   activities: Activity[];
 }
 
+export interface WeeklyCostSummary {
+  week: number;
+  startDay: number;
+  endDay: number;
+  daysCount: number;
+  nightsCount: number;
+  stay: number;
+  food: number;
+  activities: number;
+  totalPerPerson: number;
+}
+
 export interface CostBreakdown {
   flights: number; // Average round-trip per person in INR
   flightsA: number;
@@ -95,6 +112,10 @@ export interface CostBreakdown {
   fitsBudgetB: boolean;
   percentOfBudgetA: number;
   percentOfBudgetB: number;
+  tripDays: number;
+  tripNights: number;
+  perDayAvg: number;
+  weeklyBreakdown: WeeklyCostSummary[];
 }
 
 export interface ScoredDestination {
@@ -121,6 +142,7 @@ export interface ItineraryItem {
 export interface ItineraryDay {
   day: number;
   items: ItineraryItem[];
+  isRestDay?: boolean;
 }
 
 export interface RoomState {
@@ -132,4 +154,24 @@ export interface RoomState {
   itinerary: ItineraryDay[];
 }
 
-export type WizardStep = 'preferences' | 'results' | 'itinerary';
+export type WizardStep = 'preferences' | 'results' | 'itinerary' | 'map_cost';
+
+export interface SavedTrip {
+  id: string;
+  savedAt: string;
+  destinationId: string;
+  destinationName: string;
+  country: string;
+  nameA: string;
+  nameB: string;
+  scoreA: number;
+  scoreB: number;
+  finalScore: number;
+  fairness: number;
+  tripLength: TripLength;
+  totalPerPerson: number;
+  totalGroup: number;
+  prefsA: Preferences;
+  prefsB: Preferences;
+  itinerary: ItineraryDay[];
+}

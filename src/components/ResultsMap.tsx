@@ -12,12 +12,35 @@ interface ResultsMapProps {
   onSelectDestination: (destinationId: string) => void;
 }
 
-function createPinIcon(rank: number, isChosen: boolean): L.DivIcon {
-  const bg = isChosen ? '#EA580C' : '#0E7490';
-  const size = isChosen ? 38 : 30;
+type PinAffinity = 'A' | 'B' | 'both';
+
+function getPinAffinity(item: ScoredDestination): PinAffinity {
+  const diff = item.scoreA - item.scoreB;
+  if (Math.abs(diff) <= 7) return 'both';
+  return diff > 0 ? 'A' : 'B';
+}
+
+function createPinIcon(
+  rank: number,
+  affinity: PinAffinity,
+  isChosen: boolean
+): L.DivIcon {
+  const bg =
+    affinity === 'A'
+      ? '#047857'
+      : affinity === 'B'
+        ? '#D94E3F'
+        : '#0F9D8A';
+  const ringColor =
+    affinity === 'A'
+      ? 'rgba(4,120,87,0.28)'
+      : affinity === 'B'
+        ? 'rgba(217,78,63,0.28)'
+        : 'rgba(15,157,138,0.3)';
+  const size = isChosen ? 40 : 32;
   const ring = isChosen
-    ? 'box-shadow: 0 0 0 5px rgba(234,88,12,0.28), 0 6px 14px rgba(15,23,42,0.3);'
-    : 'box-shadow: 0 4px 10px rgba(15,23,42,0.25);';
+    ? `box-shadow: 0 0 0 6px ${ringColor}, 0 8px 18px rgba(15,23,42,0.32);`
+    : 'box-shadow: 0 4px 12px rgba(15,23,42,0.24);';
 
   return L.divIcon({
     className: 'dtb-pin-wrapper',
@@ -31,7 +54,7 @@ function createPinIcon(rank: number, isChosen: boolean): L.DivIcon {
       display:flex;
       align-items:center;
       justify-content:center;
-      font-weight:800;
+      font-weight:700;
       font-size:${isChosen ? 14 : 12}px;
       ${ring}
     ">${rank}</div>`,
@@ -75,31 +98,35 @@ export function ResultsMap({
 
   if (destinations.length === 0) {
     return (
-      <div className="flex h-[340px] items-center justify-center rounded-2xl border border-dashed border-amber-300 bg-white/70 text-sm text-slate-500">
+      <div className="flex h-[360px] items-center justify-center rounded-[28px] border border-dashed border-slate-300 bg-white/80 text-sm text-slate-500">
         No destinations to display on the map.
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-amber-200/80 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-amber-100 bg-[#FAF6F0]/70 px-4 py-2.5 text-xs">
-        <span className="font-semibold text-slate-700">
+    <div className="overflow-hidden rounded-[28px] border border-slate-200/80 bg-white shadow-[0_12px_34px_-16px_rgba(15,23,42,0.08)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F8F9FB] px-5 py-3 text-xs">
+        <span className="font-semibold text-slate-800">
           Interactive Blend Map (Top {destinations.length})
         </span>
-        <div className="flex items-center gap-3 text-[11px] text-slate-600">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#EA580C]" />
-            Chosen
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#047857]" />
+            {nameA} (A)
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#0E7490]" />
-            Top match
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#D94E3F]" />
+            {nameB} (B)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#0F9D8A]" />
+            Both
           </span>
         </div>
       </div>
 
-      <div className="h-[340px] w-full sm:h-[380px]">
+      <div className="h-[340px] w-full sm:h-[390px]">
         <MapContainer
           center={points[0]}
           zoom={4}
@@ -114,32 +141,36 @@ export function ResultsMap({
 
           {destinations.map((item, idx) => {
             const isChosen = item.destination.id === chosenDestinationId;
+            const affinity = getPinAffinity(item);
             return (
               <Marker
                 key={item.destination.id}
                 position={[item.destination.lat, item.destination.lng]}
-                icon={createPinIcon(idx + 1, isChosen)}
+                icon={createPinIcon(idx + 1, affinity, isChosen)}
                 eventHandlers={{
                   click: () => onSelectDestination(item.destination.id),
                 }}
               >
                 <Popup>
-                  <div className="min-w-[200px] space-y-1.5 text-xs">
+                  <div className="min-w-[210px] space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-slate-900">
-                        #{idx + 1} {item.destination.name}, {item.destination.country}
+                        #{idx + 1} {item.destination.name},{' '}
+                        {item.destination.country}
                       </span>
-                      <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                        {item.destination.region === 'india'
-                          ? 'Domestic'
-                          : 'International'}
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        {affinity === 'A'
+                          ? `Favors ${nameA}`
+                          : affinity === 'B'
+                            ? `Favors ${nameB}`
+                            : 'Both'}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[#0E7490]">
+                    <div className="flex items-center justify-between text-[#047857]">
                       <span>{nameA}</span>
                       <span className="font-bold">{item.scoreA}% happy</span>
                     </div>
-                    <div className="flex items-center justify-between text-[#EA580C]">
+                    <div className="flex items-center justify-between text-[#C84333]">
                       <span>{nameB}</span>
                       <span className="font-bold">{item.scoreB}% happy</span>
                     </div>

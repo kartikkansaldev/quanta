@@ -5,6 +5,7 @@ import type {
   OriginCity,
   Preferences,
   TripLength,
+  WeeklyCostSummary,
 } from '../types';
 
 export const ORIGIN_CITIES: OriginCity[] = [
@@ -39,6 +40,10 @@ const HUB_SURCHARGE: Record<OriginCity, number> = {
   Pune: 1.1,
   Chandigarh: 1.12,
 };
+
+function clampDays(value: number): number {
+  return Math.max(1, Math.min(30, Math.round(value)));
+}
 
 function approxKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -75,27 +80,160 @@ export function getOriginFlightMultiplier(
   return Number((hub * distanceFactor).toFixed(2));
 }
 
+export function resolveTravellerNights(prefs: Preferences): number {
+  const days = clampDays(prefs.tripLength);
+  if (typeof prefs.customNights === 'number' && Number.isFinite(prefs.customNights)) {
+    return Math.max(0, Math.min(days, Math.round(prefs.customNights)));
+  }
+  if (prefs.nightsMode === 'same_day') return 0;
+  if (prefs.nightsMode === 'ends_with_night') return days;
+  return Math.max(0, days - 1);
+}
+
+export type DurationBlendStrategy = 'shared' | 'average' | 'overlap' | 'average_fallback';
+
+export interface DurationBlendResult {
+  daysA: number;
+  daysB: number;
+  nightsA: number;
+  nightsB: number;
+  days: number;
+  nights: number;
+  windowA: [number, number];
+  windowB: [number, number];
+  overlapWindow: [number, number] | null;
+  strategy: DurationBlendStrategy;
+  gap: number;
+  isLongTrip: boolean;
+}
+
+export function resolveDurationBlend(
+  prefsA: Preferences,
+  prefsB: Preferences
+): DurationBlendResult {
+  const daysA = clampDays(prefsA.tripLength);
+  const daysB = clampDays(prefsB.tripLength);
+  const nightsA = resolveTravellerNights(prefsA);
+  const nightsB = resolveTravellerNights(prefsB);
+
+  const flexA = Boolean(prefsA.flexibleLength);
+  const flexB = Boolean(prefsB.flexibleLength);
+  const windowA: [number, number] = flexA
+    ? [Math.max(1, daysA - 2), Math.min(30, daysA + 2)]
+    : [daysA, daysA];
+  const windowB: [number, number] = flexB
+    ? [Math.max(1, daysB - 2), Math.min(30, daysB + 2)]
+    : [daysB, daysB];
+
+  const overlapStart = Math.max(windowA[0], windowB[0]);
+  const overlapEnd = Math.min(windowA[1], windowB[1]);
+  const hasOverlap = overlapStart <= overlapEnd;
+  const overlapWindow: [number, number] | null = hasOverlap
+    ? [overlapStart, overlapEnd]
+    : null;
+
+  let days: number;
+  let strategy: DurationBlendStrategy;
+
+  if (daysA === daysB) {
+    days = daysA;
+    strategy = 'shared';
+  } else if (flexA || flexB) {
+    if (overlapWindow) {
+      days = clampDays(Math.round((overlapWindow[0] + overlapWindow[1]) / 2));
+      strategy = 'overlap';
+    } else {
+      days = clampDays(Math.round((daysA + daysB) / 2));
+      strategy = 'average_fallback';
+    }
+  } else {
+    days = clampDays(Math.round((daysA + daysB) / 2));
+    strategy = 'average';
+  }
+
+  // Derive blended nights using the shared/blended rule
+  let nights: number;
+  const hasCustomA =
+    typeof prefsA.customNights === 'number' && Number.isFinite(prefsA.customNights);
+  const hasCustomB =
+    typeof prefsB.customNights === 'number' && Number.isFinite(prefsB.customNights);
+
+  if (hasCustomA || hasCustomB) {
+    nights = Math.max(
+      0,
+      Math.min(days, Math.round((nightsA + nightsB) / 2))
+    );
+  } else if (
+    prefsA.nightsMode === 'same_day' &&
+    prefsB.nightsMode === 'same_day'
+  ) {
+    nights = 0;
+  } else if (
+    prefsA.nightsMode === 'ends_with_night' &&
+    prefsB.nightsMode === 'ends_with_night'
+  ) {
+    nights = days;
+  } else if (
+    prefsA.nightsMode === 'ends_with_night' ||
+    prefsB.nightsMode === 'ends_with_night'
+  ) {
+    nights = Math.max(0, Math.min(days, Math.round((days + Math.max(0, days - 1)) / 2)));
+  } else {
+    nights = Math.max(0, days - 1);
+  }
+
+  return {
+    daysA,
+    daysB,
+    nightsA,
+    nightsB,
+    days,
+    nights,
+    windowA,
+    windowB,
+    overlapWindow,
+    strategy,
+    gap: Math.abs(daysA - daysB),
+    isLongTrip: daysA > 14 || daysB > 14 || days > 14,
+  };
+}
+
 export function resolveTripLength(
   prefsA: Preferences,
   prefsB: Preferences
 ): TripLength {
-  const avg = (prefsA.tripLength + prefsB.tripLength) / 2;
-  if (avg <= 3.5) return 3;
-  if (avg >= 6.5) return 7;
-  return 5;
+  return resolveDurationBlend(prefsA, prefsB).days;
+}
+
+export function resolveTripNights(
+  prefsA: Preferences,
+  prefsB: Preferences
+): number {
+  return resolveDurationBlend(prefsA, prefsB).nights;
 }
 
 /**
  * Estimates per-person and group trip costs in INR broken down by
- * flights (per origin city), stay, food, and planned activities.
+ * flights (per origin city), stay (per night), food/transport (per day),
+ * and planned activities (plus weekly breakdown for trips > 7 days).
  */
 export function calculateCostEstimate(
   destination: Destination,
   prefsA: Preferences,
   prefsB: Preferences,
   tripLength: TripLength,
-  itinerary?: ItineraryDay[]
+  itinerary?: ItineraryDay[],
+  tripNightsOverride?: number
 ): CostBreakdown {
+  const tripDays = clampDays(tripLength);
+  const blendedDays = resolveTripLength(prefsA, prefsB);
+  const tripNights =
+    typeof tripNightsOverride === 'number'
+      ? Math.max(0, Math.min(tripDays, Math.round(tripNightsOverride)))
+      : tripDays === blendedDays
+        ? resolveTripNights(prefsA, prefsB)
+        : Math.max(0, tripDays - 1);
+
   const flightsA = Math.round(
     destination.flight_cost_estimate *
       getOriginFlightMultiplier(prefsA.originCity, destination)
@@ -106,9 +244,11 @@ export function calculateCostEstimate(
   );
   const flights = Math.round((flightsA + flightsB) / 2);
 
-  const totalDailyStayAndFood = destination.avg_daily_cost * tripLength;
-  const stay = Math.round(totalDailyStayAndFood * 0.65);
-  const food = Math.round(totalDailyStayAndFood * 0.35);
+  const nightlyStayRate = Math.round(destination.avg_daily_cost * 0.65);
+  const dailyFoodRate = Math.round(destination.avg_daily_cost * 0.35);
+
+  const stay = nightlyStayRate * tripNights;
+  const food = dailyFoodRate * tripDays;
 
   let activities = 0;
   if (itinerary && itinerary.length > 0) {
@@ -125,9 +265,11 @@ export function calculateCostEstimate(
         ? destination.activities.reduce((sum, a) => sum + a.cost, 0) /
           destination.activities.length
         : 1500;
-    activities = Math.round(
-      avgActivityCost * Math.min(tripLength * 2, destination.activities.length)
-    );
+    const estActivityCount =
+      tripDays <= 7
+        ? Math.min(tripDays * 2, destination.activities.length)
+        : Math.min(Math.round(tripDays * 1.25), 32);
+    activities = Math.round(avgActivityCost * estActivityCount);
   }
 
   const totalPerPersonA = flightsA + stay + food + activities;
@@ -142,6 +284,53 @@ export function calculateCostEstimate(
     prefsA.budget > 0 ? Math.round((totalPerPersonA / prefsA.budget) * 100) : 999;
   const percentOfBudgetB =
     prefsB.budget > 0 ? Math.round((totalPerPersonB / prefsB.budget) * 100) : 999;
+
+  const perDayAvg = Math.round(totalPerPerson / Math.max(1, tripDays));
+
+  // Build weekly breakdown (useful especially when tripDays > 7)
+  const totalWeeks = Math.ceil(tripDays / 7);
+  const weeklyBreakdown: WeeklyCostSummary[] = [];
+  let remainingNights = tripNights;
+
+  for (let w = 0; w < totalWeeks; w++) {
+    const startDay = w * 7 + 1;
+    const endDay = Math.min(tripDays, (w + 1) * 7);
+    const daysCount = endDay - startDay + 1;
+    const nightsCount =
+      w === totalWeeks - 1
+        ? remainingNights
+        : Math.min(remainingNights, daysCount);
+    remainingNights = Math.max(0, remainingNights - nightsCount);
+
+    const weekStay = nightlyStayRate * nightsCount;
+    const weekFood = dailyFoodRate * daysCount;
+    let weekActivities = 0;
+    if (itinerary && itinerary.length > 0) {
+      weekActivities = Math.round(
+        itinerary
+          .filter((d) => d.day >= startDay && d.day <= endDay)
+          .reduce(
+            (sum, d) =>
+              sum + d.items.reduce((itemSum, item) => itemSum + item.cost, 0),
+            0
+          )
+      );
+    } else {
+      weekActivities = Math.round((activities * daysCount) / tripDays);
+    }
+
+    weeklyBreakdown.push({
+      week: w + 1,
+      startDay,
+      endDay,
+      daysCount,
+      nightsCount,
+      stay: weekStay,
+      food: weekFood,
+      activities: weekActivities,
+      totalPerPerson: weekStay + weekFood + weekActivities,
+    });
+  }
 
   return {
     flights,
@@ -158,5 +347,9 @@ export function calculateCostEstimate(
     fitsBudgetB,
     percentOfBudgetA,
     percentOfBudgetB,
+    tripDays,
+    tripNights,
+    perDayAvg,
+    weeklyBreakdown,
   };
 }
