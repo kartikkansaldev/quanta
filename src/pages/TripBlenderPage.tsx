@@ -5,13 +5,9 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Compass,
   Copy,
   Dice5,
-  FileText,
   Flag,
-  Globe2,
-  Home,
   Link2,
   Loader2,
   Lock,
@@ -49,7 +45,12 @@ import { getRelaxationSuggestions, scoreDestinations } from '../lib/scoring';
 import { getOrCreateDisplayName, isSupabaseConfigured } from '../lib/supabase';
 import { CostBreakdown } from '../components/CostBreakdown';
 import { DestinationCard } from '../components/DestinationCard';
+import { FooterSection } from '../components/FooterSection';
+import { HeroShowcase } from '../components/HeroShowcase';
+import { HowItWorksSection } from '../components/HowItWorksSection';
 import { ItineraryBoard } from '../components/ItineraryBoard';
+import { ItineraryExtras } from '../components/ItineraryExtras';
+import { ItineraryHeroBanner } from '../components/ItineraryHeroBanner';
 import { PreferencePanel } from '../components/PreferencePanel';
 import { QuickMatchSearch } from '../components/QuickMatchSearch';
 import { ResultsMap } from '../components/ResultsMap';
@@ -154,6 +155,7 @@ export function TripBlenderPage() {
     Record<string, AiDestinationExplanation>
   >({});
 
+  const blenderRef = useRef<HTMLElement | null>(null);
   const hadPartnerRef = useRef(false);
   const autoAdvancedRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
@@ -229,7 +231,6 @@ export function TripBlenderPage() {
   const readyB = myRole === 'B' ? myReady : Boolean(roomState?.readyB);
   const bothReady = Boolean(readyA && readyB && prefsA && prefsB);
 
-  // Auto-advance to Results once both partners lock in for the first time
   useEffect(() => {
     if (bothReady && !autoAdvancedRef.current) {
       autoAdvancedRef.current = true;
@@ -404,6 +405,15 @@ export function TripBlenderPage() {
     };
   }, [explainKey]);
 
+  const jumpToWizard = (targetStep?: WizardStep) => {
+    if (targetStep && roomCode && (targetStep === 'preferences' || bothReady)) {
+      if (targetStep === 'preferences' || (targetStep === 'results' && bothReady) || (targetStep === 'itinerary' && bothReady && activeDestination)) {
+        setStep(targetStep);
+      }
+    }
+    blenderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const handleCreateTrip = async () => {
     setLobbyActionLoading('create');
     setLobbyError(null);
@@ -472,7 +482,11 @@ export function TripBlenderPage() {
   };
 
   const enterMatchedRoom = useCallback(
-    async (matchedCode: string, matchScore?: number, partnerName?: string | null) => {
+    async (
+      matchedCode: string,
+      matchScore?: number,
+      partnerName?: string | null
+    ) => {
       try {
         const joined = await joinRoom(matchedCode);
         const rolePrefs =
@@ -498,7 +512,9 @@ export function TripBlenderPage() {
           'Travel Partner';
         setMatchBanner(
           matchScore && matchScore > 0
-            ? `Matched with ${partnerLabel} (${matchScore}% ${matchMode === 'opposite' ? 'opposite-tastes' : 'taste'} compatibility)!`
+            ? `Matched with ${partnerLabel} (${matchScore}% ${
+                matchMode === 'opposite' ? 'opposite-tastes' : 'taste'
+              } compatibility)!`
             : `Matched with ${partnerLabel}!`
         );
       } catch (err) {
@@ -511,7 +527,6 @@ export function TripBlenderPage() {
     [matchMode]
   );
 
-  // Quick Match searching: 1s elapsed timer + 4s atomic poll + Realtime listener
   useEffect(() => {
     if (!isSearchingMatch || searchTimedOut) return;
 
@@ -821,17 +836,17 @@ export function TripBlenderPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FAF6F0] px-4 text-slate-700">
-        <Loader2 className="h-8 w-8 animate-spin text-[#0E7490]" />
-        <p className="text-sm font-medium">Loading Dream Trip Blender...</p>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F8F9FB] px-4 text-slate-700">
+        <Loader2 className="h-8 w-8 animate-spin text-[#0F9D8A]" />
+        <p className="text-sm font-light">Loading Dream Trip Blender...</p>
       </div>
     );
   }
 
   if (loadError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FAF6F0] px-4">
-        <div className="max-w-md rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-sm">
+      <div className="flex min-h-screen items-center justify-center bg-[#F8F9FB] px-4">
+        <div className="max-w-md rounded-[28px] border border-rose-200 bg-white p-6 text-center shadow-sm">
           <AlertCircle className="mx-auto mb-3 h-8 w-8 text-rose-600" />
           <h1 className="text-base font-bold text-slate-900">
             Could not load trip planner
@@ -840,7 +855,7 @@ export function TripBlenderPage() {
           <button
             type="button"
             onClick={() => void loadInitialCatalog()}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-800"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#047857] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0F9D8A]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Retry
@@ -850,855 +865,873 @@ export function TripBlenderPage() {
     );
   }
 
-  // ==================== LOBBY VIEW ====================
-  if (!roomCode || !myRole || !myPrefs) {
-    return (
-      <div className="min-h-screen bg-[#FAF6F0] pb-16">
-        <header className="border-b border-amber-200/70 bg-gradient-to-r from-[#0E7490] via-[#0F6A83] to-[#EA580C] text-white">
-          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-6 sm:px-6">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15 backdrop-blur">
-                <Compass className="h-5 w-5 text-amber-200" />
-              </span>
-              <div>
-                <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
-                  Dream Trip Blender
-                </h1>
-                <p className="text-xs text-cyan-100 sm:text-sm">
-                  Plan together from separate devices — live room sync.
-                </p>
+  return (
+    <div id="top" className="min-h-screen bg-[#F8F9FB] text-[#0E1A14]">
+      {/* 1. HERO SHOWCASE */}
+      <HeroShowcase
+        topDestination={top3[0] ?? null}
+        nameA={nameA}
+        nameB={nameB}
+        tripLength={tripLength}
+        statusBadge={
+          roomCode
+            ? `${roomCode} · Person ${myRole}`
+            : `Traveler: ${myDisplayName}`
+        }
+        onStartBlending={jumpToWizard}
+      />
+
+      {/* 2. HOW IT WORKS */}
+      <HowItWorksSection onJumpToStep={jumpToWizard} />
+
+      {/* 3. THE BLENDER WORKSPACE */}
+      <section
+        id="blender"
+        ref={blenderRef}
+        className="relative overflow-hidden bg-[#F6F7F2] py-16 sm:py-20"
+      >
+        {/* Atmospheric blurred gradient blobs */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-32 -top-20 h-[440px] w-[440px] rounded-full bg-[#C5DB6B]/25 blur-[110px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-32 top-8 h-[460px] w-[460px] rounded-full bg-[#FF9B85]/22 blur-[120px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-28 left-1/2 h-[420px] w-[520px] -translate-x-1/2 rounded-full bg-[#0F9D8A]/18 blur-[120px]"
+        />
+
+        <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
+          {/* Editorial Heading */}
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-6">
+            <div>
+              <div className="inline-flex items-center gap-2.5 rounded-full bg-[#0E1A14] px-4 py-2 text-[13px] font-medium text-white shadow-xs">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#0F9D8A] ring-4 ring-[#0F9D8A]/25" />
+                {roomCode ? `Live Room · ${roomCode}` : 'The Blender · Connect & Plan'}
               </div>
+              <h2 className="mt-5 text-[clamp(2.5rem,5vw,4.25rem)] font-extralight leading-[1.04] tracking-[-0.035em] text-[#0E1A14]">
+                Two profiles in,
+                <span className="block pl-4 italic text-[#8A978F] sm:pl-14">
+                  one fair trip out.
+                </span>
+              </h2>
             </div>
-            <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur">
-              Traveler: {myDisplayName}
-            </span>
+
+            <div className="rounded-full border border-white/80 bg-white/80 px-4 py-2 text-xs font-medium text-[#4A5A52] shadow-xs backdrop-blur-md">
+              Signed in anonymously as{' '}
+              <strong className="font-semibold text-[#0E1A14]">
+                {myDisplayName}
+              </strong>
+            </div>
           </div>
-        </header>
 
-        <main className="mx-auto mt-8 max-w-4xl px-4 sm:px-6">
-          {!isSupabaseConfigured() && (
-            <div className="mb-5 flex items-start gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-              <span>
-                Supabase is not configured in this build
-                (<code className="font-mono">VITE_SUPABASE_URL</code> /{' '}
-                <code className="font-mono">VITE_SUPABASE_ANON_KEY</code>{' '}
-                missing). Rooms will only work inside this single browser tab
-                until those env vars are added and redeployed.
-              </span>
-            </div>
-          )}
-
-          {lobbyError && (
-            <div className="mb-5 flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{lobbyError}</span>
-            </div>
-          )}
-
-          {isSearchingMatch ? (
-            <QuickMatchSearch
-              mode={matchMode}
-              elapsedSeconds={searchElapsed}
-              timedOut={searchTimedOut}
-              onCancel={() => void handleCancelQuickMatch()}
-              onRetry={() => void handleStartQuickMatch(true)}
-              onCreatePrivateRoom={() => void handleCreatePrivateFromSearch()}
-            />
-          ) : (
+          {/* ==================== LOBBY VIEW ==================== */}
+          {!roomCode || !myRole || !myPrefs ? (
             <div className="space-y-6">
-              {/* Mode switcher: Private Room vs Quick Match */}
-              <div className="mx-auto flex max-w-md rounded-2xl border border-amber-200/80 bg-white p-1.5 shadow-xs">
-                <button
-                  type="button"
-                  onClick={() => setLobbyMode('private')}
-                  className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                    lobbyMode === 'private'
-                      ? 'bg-[#0E7490] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Private Room Code
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLobbyMode('quick')}
-                  className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                    lobbyMode === 'quick'
-                      ? 'bg-[#EA580C] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Quick Match Partner
-                </button>
-              </div>
+              {!isSupabaseConfigured() && (
+                <div className="flex items-start gap-2 rounded-[22px] border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <span>
+                    Supabase is not configured in this build (
+                    <code className="font-mono">VITE_SUPABASE_URL</code> /{' '}
+                    <code className="font-mono">VITE_SUPABASE_ANON_KEY</code>{' '}
+                    missing). Rooms will only work inside this single browser
+                    tab until those env vars are added and redeployed.
+                  </span>
+                </div>
+              )}
 
-              {lobbyMode === 'private' ? (
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                  {/* Create Trip */}
-                  <section className="flex flex-col justify-between rounded-2xl border border-cyan-200/80 bg-white p-6 shadow-sm">
-                    <div>
-                      <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-[#0E7490]">
-                        <PlusCircle className="h-5 w-5" />
-                      </div>
-                      <h2 className="text-lg font-bold text-slate-900">
-                        Start a New Trip Room
-                      </h2>
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                        Create a private room with an unguessable code and share
-                        it with your travel partner. Both devices stay synced in
-                        real time.
-                      </p>
-                    </div>
+              {lobbyError && (
+                <div className="flex items-center gap-2 rounded-[22px] border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{lobbyError}</span>
+                </div>
+              )}
 
+              {isSearchingMatch ? (
+                <QuickMatchSearch
+                  mode={matchMode}
+                  elapsedSeconds={searchElapsed}
+                  timedOut={searchTimedOut}
+                  onCancel={() => void handleCancelQuickMatch()}
+                  onRetry={() => void handleStartQuickMatch(true)}
+                  onCreatePrivateRoom={() =>
+                    void handleCreatePrivateFromSearch()
+                  }
+                />
+              ) : (
+                <div className="space-y-6">
+                  {/* Segmented Switcher: Private Room Code vs Quick Match Partner */}
+                  <div className="mx-auto flex max-w-md rounded-full border border-white/80 bg-white/85 p-1.5 shadow-sm backdrop-blur-md">
                     <button
                       type="button"
-                      disabled={lobbyActionLoading !== null}
-                      onClick={() => void handleCreateTrip()}
-                      className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0E7490] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-cyan-800 disabled:opacity-60"
+                      onClick={() => setLobbyMode('private')}
+                      className={`dtb-spring flex-1 rounded-full px-4 py-2 text-xs font-semibold ${
+                        lobbyMode === 'private'
+                          ? 'bg-[#0E1A14] text-white shadow-xs'
+                          : 'text-[#4A5A52] hover:text-[#0E1A14]'
+                      }`}
                     >
-                      {lobbyActionLoading === 'create' ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          Creating room...
-                        </>
+                      Private Room Code
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLobbyMode('quick')}
+                      className={`dtb-spring flex-1 rounded-full px-4 py-2 text-xs font-semibold ${
+                        lobbyMode === 'quick'
+                          ? 'bg-[#0F9D8A] text-white shadow-xs'
+                          : 'text-[#4A5A52] hover:text-[#0E1A14]'
+                      }`}
+                    >
+                      Quick Match Partner
+                    </button>
+                  </div>
+
+                  {lobbyMode === 'private' ? (
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                      {/* Create Trip */}
+                      <section className="dtb-glass-a flex flex-col justify-between rounded-[32px] p-7">
+                        <div>
+                          <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#EEF4D8] text-[#2F4A1E]">
+                            <PlusCircle className="h-5 w-5" />
+                          </div>
+                          <h3 className="text-xl font-medium tracking-tight text-[#0E1A14]">
+                            Start a New Trip Room
+                          </h3>
+                          <p className="mt-2 text-xs font-light leading-relaxed text-[#4A5A52]">
+                            Create a private room with an unguessable code and
+                            share it with your travel partner. Both devices stay
+                            synced in real time.
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={lobbyActionLoading !== null}
+                          onClick={() => void handleCreateTrip()}
+                          className="dtb-btn-shine mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#047857] px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0F9D8A] disabled:opacity-60"
+                        >
+                          {lobbyActionLoading === 'create' ? (
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              Creating room...
+                            </>
+                          ) : (
+                            <>
+                              Create trip
+                              <ArrowRight className="h-4 w-4" />
+                            </>
+                          )}
+                        </button>
+                      </section>
+
+                      {/* Join Trip */}
+                      <section className="dtb-glass-b flex flex-col justify-between rounded-[32px] p-7">
+                        <form
+                          onSubmit={(e) => void handleJoinTrip(e)}
+                          className="flex h-full flex-col justify-between"
+                        >
+                          <div>
+                            <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#FFE6DF] text-[#8E2A1C]">
+                              <Users className="h-5 w-5" />
+                            </div>
+                            <h3 className="text-xl font-medium tracking-tight text-[#0E1A14]">
+                              Join Partner’s Trip
+                            </h3>
+                            <p className="mt-2 text-xs font-light leading-relaxed text-[#4A5A52]">
+                              Enter the room code shared by your partner (for
+                              example{' '}
+                              <span className="font-mono font-semibold text-[#0E1A14]">
+                                TRIP-48K2P9
+                              </span>
+                              ) to enter your preferences privately.
+                            </p>
+
+                            <label
+                              htmlFor="room-code-input"
+                              className="mt-5 mb-1.5 block text-[13px] font-semibold text-[#0E1A14]"
+                            >
+                              Room Code
+                            </label>
+                            <input
+                              id="room-code-input"
+                              type="text"
+                              value={joinCodeInput}
+                              onChange={(e) =>
+                                setJoinCodeInput(e.target.value.toUpperCase())
+                              }
+                              placeholder="TRIP-XXXXXX"
+                              className="w-full rounded-2xl border border-[#DCE4DF] bg-white px-4 py-3 font-mono text-sm font-bold uppercase tracking-wider text-[#0E1A14] outline-none transition focus:border-[#D64632] focus:ring-2 focus:ring-[#D64632]/15"
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={
+                              lobbyActionLoading !== null ||
+                              !joinCodeInput.trim()
+                            }
+                            className="dtb-btn-shine mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0E1A14] px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#D64632] disabled:cursor-not-allowed disabled:opacity-55"
+                          >
+                            {lobbyActionLoading === 'join' ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Joining room...
+                              </>
+                            ) : (
+                              <>
+                                Join trip
+                                <ArrowRight className="h-4 w-4" />
+                              </>
+                            )}
+                          </button>
+                        </form>
+                      </section>
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      <section className="dtb-glass-blend rounded-[30px] p-6">
+                        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <Shuffle className="h-4 w-4 text-[#0F9D8A]" />
+                              <h3 className="text-lg font-medium text-[#0E1A14]">
+                                Quick Match Random Pairing
+                              </h3>
+                            </div>
+                            <p className="mt-0.5 text-xs font-light text-[#4A5A52]">
+                              Fill in your travel tastes below and pair with
+                              another waiting traveller anonymously (preset
+                              reactions only).
+                            </p>
+                          </div>
+
+                          <div className="inline-flex rounded-full border border-[#DCE4DF] bg-white p-1">
+                            <button
+                              type="button"
+                              onClick={() => setMatchMode('similar')}
+                              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                                matchMode === 'similar'
+                                  ? 'bg-[#047857] text-white shadow-xs'
+                                  : 'text-[#4A5A52] hover:text-[#0E1A14]'
+                              }`}
+                            >
+                              Match with similar tastes
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMatchMode('opposite')}
+                              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                                matchMode === 'opposite'
+                                  ? 'bg-[#D64632] text-white shadow-xs'
+                                  : 'text-[#4A5A52] hover:text-[#0E1A14]'
+                              }`}
+                            >
+                              Match with opposite tastes
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="mt-5 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => void handleStartQuickMatch(true)}
+                            className="dtb-btn-shine inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0E1A14] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0F9D8A] sm:w-auto"
+                          >
+                            <Shuffle className="h-4 w-4" />
+                            Find a travel partner
+                          </button>
+                        </div>
+                      </section>
+
+                      <PreferencePanel
+                        role="A"
+                        preferences={quickPrefs}
+                        allowNoteInput={false}
+                        onChange={(updated) =>
+                          setQuickPrefs({ ...updated, name: myDisplayName })
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            /* ==================== ROOM VIEW ==================== */
+            <div className="space-y-6">
+              {/* Room Controls & Live Sync Bar */}
+              <div className="dtb-glass-blend flex flex-wrap items-center justify-between gap-3 rounded-[28px] p-4 sm:px-6">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="rounded-full bg-[#0E1A14] px-3.5 py-1.5 text-xs font-semibold text-white">
+                    Person {myRole} · {myDisplayName}
+                  </span>
+
+                  <div className="flex items-center gap-1 rounded-full border border-[#DCE4DF] bg-white px-3 py-1 text-xs font-bold text-[#0E1A14]">
+                    <span className="font-mono tracking-wider">{roomCode}</span>
+                    <button
+                      type="button"
+                      title="Copy room code"
+                      onClick={() => void handleCopy('code')}
+                      className="rounded-full p-1 text-[#4A5A52] hover:bg-[#F6F7F2] hover:text-[#0E1A14]"
+                    >
+                      {copiedType === 'code' ? (
+                        <Check className="h-3.5 w-3.5 text-[#047857]" />
                       ) : (
-                        <>
-                          Create trip
-                          <ArrowRight className="h-4 w-4" />
-                        </>
+                        <Copy className="h-3.5 w-3.5" />
                       )}
                     </button>
-                  </section>
-
-                  {/* Join Trip */}
-                  <section className="flex flex-col justify-between rounded-2xl border border-orange-200/80 bg-white p-6 shadow-sm">
-                    <form
-                      onSubmit={(e) => void handleJoinTrip(e)}
-                      className="flex h-full flex-col justify-between"
+                    <button
+                      type="button"
+                      title="Copy invite link"
+                      onClick={() => void handleCopy('link')}
+                      className="rounded-full p-1 text-[#4A5A52] hover:bg-[#F6F7F2] hover:text-[#0E1A14]"
                     >
-                      <div>
-                        <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#EA580C]">
-                          <Users className="h-5 w-5" />
-                        </div>
-                        <h2 className="text-lg font-bold text-slate-900">
-                          Join Partner’s Trip
-                        </h2>
-                        <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                          Enter the room code shared by your partner (for
-                          example{' '}
-                          <span className="font-mono font-semibold">
-                            TRIP-48K2P9
-                          </span>
-                          ) to enter your preferences privately.
-                        </p>
+                      {copiedType === 'link' ? (
+                        <Check className="h-3.5 w-3.5 text-[#047857]" />
+                      ) : (
+                        <Link2 className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
 
-                        <label
-                          htmlFor="room-code-input"
-                          className="mt-4 mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-                        >
-                          Room Code
-                        </label>
-                        <input
-                          id="room-code-input"
-                          type="text"
-                          value={joinCodeInput}
-                          onChange={(e) =>
-                            setJoinCodeInput(e.target.value.toUpperCase())
-                          }
-                          placeholder="TRIP-XXXXXX"
-                          className="w-full rounded-xl border border-slate-200 bg-[#FAF6F0]/70 px-3.5 py-2.5 font-mono text-sm font-bold uppercase tracking-wider text-slate-900 outline-none transition focus:border-[#EA580C] focus:bg-white"
-                        />
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={
-                          lobbyActionLoading !== null || !joinCodeInput.trim()
-                        }
-                        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-55"
-                      >
-                        {lobbyActionLoading === 'join' ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            Joining room...
-                          </>
-                        ) : (
-                          <>
-                            Join trip
-                            <ArrowRight className="h-4 w-4" />
-                          </>
-                        )}
-                      </button>
-                    </form>
-                  </section>
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${
+                      syncStatus === 'connected'
+                        ? 'bg-[#DDF5F0] text-[#047857]'
+                        : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    {syncStatus === 'connected' ? (
+                      <>
+                        <Wifi className="h-3.5 w-3.5" />
+                        Live sync
+                      </>
+                    ) : (
+                      <>
+                        <WifiOff className="h-3.5 w-3.5 animate-pulse" />
+                        Reconnecting...
+                      </>
+                    )}
+                  </span>
                 </div>
-              ) : (
-                <div className="space-y-5">
-                  {/* Match mode & Find partner bar */}
-                  <section className="rounded-2xl border border-orange-200/80 bg-white p-5 shadow-sm">
-                    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <Shuffle className="h-4 w-4 text-[#EA580C]" />
-                          <h2 className="text-base font-bold text-slate-900">
-                            Quick Match Random Pairing
-                          </h2>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowReportModal(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleLeaveRoom()}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#CFD9D3] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0E1A14] transition hover:border-[#0E1A14]"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Leave trip
+                  </button>
+                </div>
+              </div>
+
+              {/* 3-Step Frosted Stepper */}
+              <Stepper
+                currentStep={step}
+                onStepChange={setStep}
+                hasResults={bothReady}
+                hasChosenDestination={bothReady && activeDestination !== null}
+              />
+
+              {/* Alerts */}
+              {syncStatus !== 'connected' && (
+                <div className="flex items-center gap-2 rounded-[22px] border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+                  <WifiOff className="h-4 w-4 shrink-0" />
+                  <span>
+                    Connection interrupted — automatically reconnecting and
+                    syncing latest room changes...
+                  </span>
+                </div>
+              )}
+
+              {partnerLeftNotice && !partnerParticipant && (
+                <div className="flex items-center justify-between gap-3 rounded-[22px] border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+                  <span>
+                    Your travel partner left the room. Share code{' '}
+                    <span className="font-mono underline">{roomCode}</span> if
+                    they need to rejoin.
+                  </span>
+                </div>
+              )}
+
+              {actionError && (
+                <div className="flex items-center gap-2 rounded-[22px] border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{actionError}</span>
+                </div>
+              )}
+
+              {matchBanner && (
+                <div className="flex items-center justify-between gap-2 rounded-[22px] border border-[#B3E8DE] bg-[#EFFCF9] px-4 py-3 text-xs font-semibold text-[#047857]">
+                  <span className="inline-flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-[#0F9D8A]" />
+                    {matchBanner}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMatchBanner(null)}
+                    className="text-[11px] underline opacity-75 hover:opacity-100"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {/* STEP 1: PRIVATE PREFERENCES + PARTNER PROGRESS */}
+              {step === 'preferences' && (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                  <div className="lg:col-span-7">
+                    <PreferencePanel
+                      role={myRole}
+                      preferences={myPrefs}
+                      onChange={handleMyPrefsChange}
+                    />
+                  </div>
+
+                  <aside className="space-y-4 lg:col-span-5">
+                    <section className="dtb-glass-blend rounded-[32px] p-6 sm:p-7">
+                      <div className="mb-4 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDF5F0] text-[#047857]">
+                            <Users className="h-4 w-4" />
+                          </span>
+                          <div>
+                            <h3 className="text-base font-semibold text-[#0E1A14]">
+                              Room Progress
+                            </h3>
+                            <p className="text-xs text-[#4A5A52]">
+                              Answers stay private until both lock in
+                            </p>
+                          </div>
                         </div>
-                        <p className="mt-0.5 text-xs text-slate-600">
-                          Fill in your travel tastes below and pair with another
-                          waiting traveler anonymously (preset reactions only).
-                        </p>
+                        <Lock className="h-4 w-4 text-[#8A978F]" />
                       </div>
 
-                      <div className="inline-flex rounded-xl bg-[#FAF6F0] p-1">
+                      <div
+                        className={`mb-5 rounded-2xl border p-3.5 text-xs ${
+                          partnerParticipant
+                            ? 'border-[#B3E8DE] bg-[#EFFCF9] text-[#047857]'
+                            : 'border-[#DCE4DF] bg-white/80 text-[#4A5A52]'
+                        }`}
+                      >
+                        {partnerParticipant ? (
+                          <div className="flex items-center justify-between gap-2 font-semibold">
+                            <span>
+                              Partner joined: {partnerParticipant.displayName}{' '}
+                              (Person {partnerRole})
+                            </span>
+                            <span className="rounded-full bg-[#047857] px-2.5 py-0.5 text-[10px] text-white">
+                              Online
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 font-semibold text-[#0E1A14]">
+                              <Clock className="h-3.5 w-3.5 text-[#D64632]" />
+                              Waiting for your partner to join...
+                            </div>
+                            <p className="text-[11px] text-[#4A5A52]">
+                              Share code{' '}
+                              <span className="font-mono font-bold text-[#0E1A14]">
+                                {roomCode}
+                              </span>{' '}
+                              or copy the invite link above.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-[#0E1A14]">
+                          <div>
+                            You (Person {myRole})
+                            <span className="ml-1.5 text-[10px] text-[#047857]">
+                              {myReady ? '• Locked' : '• Editing'}
+                            </span>
+                          </div>
+                          <div>
+                            Partner (Person {partnerRole})
+                            <span className="ml-1.5 text-[10px] text-[#D64632]">
+                              {partnerParticipant
+                                ? partnerReady
+                                  ? '• Locked'
+                                  : '• Editing'
+                                : '• Not joined'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          {SECTION_LABELS.map((sec) => {
+                            const mineDone = mySections[sec.key];
+                            const partnerDone =
+                              Boolean(partnerParticipant) &&
+                              partnerSections[sec.key];
+                            return (
+                              <div
+                                key={sec.key}
+                                className="grid grid-cols-2 items-center gap-2 rounded-2xl bg-white/85 px-3.5 py-2.5 text-xs"
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  <CheckCircle2
+                                    className={`h-3.5 w-3.5 shrink-0 ${
+                                      mineDone
+                                        ? 'text-[#047857]'
+                                        : 'text-slate-300'
+                                    }`}
+                                  />
+                                  <span
+                                    className={
+                                      mineDone
+                                        ? 'font-medium text-[#0E1A14]'
+                                        : 'text-[#8A978F]'
+                                    }
+                                  >
+                                    {sec.label}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <CheckCircle2
+                                    className={`h-3.5 w-3.5 shrink-0 ${
+                                      partnerDone
+                                        ? 'text-[#047857]'
+                                        : 'text-slate-300'
+                                    }`}
+                                  />
+                                  <span
+                                    className={
+                                      partnerDone
+                                        ? 'font-medium text-[#0E1A14]'
+                                        : 'text-[#8A978F]'
+                                    }
+                                  >
+                                    {sec.label}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="mt-6 space-y-2">
+                        {!myReady ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleReady(true)}
+                            className="dtb-btn-shine inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0E1A14] px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0F9D8A]"
+                          >
+                            Lock in my preferences
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+                        ) : (
+                          <div className="space-y-2.5">
+                            <div className="rounded-2xl border border-[#B3E8DE] bg-[#EFFCF9] px-3.5 py-2.5 text-center text-xs font-semibold text-[#047857]">
+                              {bothReady
+                                ? 'Both travellers locked in! Results are ready.'
+                                : 'Locked in! Waiting for your partner to lock in...'}
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleReady(false)}
+                                className="flex-1 rounded-full border border-[#CFD9D3] bg-white px-3 py-2 text-xs font-semibold text-[#0E1A14] hover:border-[#0E1A14]"
+                              >
+                                Unlock to edit
+                              </button>
+                              {bothReady && (
+                                <button
+                                  type="button"
+                                  onClick={() => setStep('results')}
+                                  className="flex-1 rounded-full bg-[#047857] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F9D8A]"
+                                >
+                                  View Results →
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  </aside>
+                </div>
+              )}
+
+              {/* STEP 2: RESULTS */}
+              {step === 'results' && bothReady && prefsA && prefsB && (
+                <div className="space-y-6">
+                  <div className="flex flex-col justify-between gap-3 rounded-[28px] border border-slate-200/80 bg-white p-4 shadow-xs sm:flex-row sm:items-center">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold text-slate-600">
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-[#0F9D8A]" />
+                        Blend mode:
+                      </span>
+                      <div className="inline-flex rounded-full bg-[#F8F9FB] p-1">
                         <button
                           type="button"
-                          onClick={() => setMatchMode('similar')}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                            matchMode === 'similar'
-                              ? 'bg-[#0E7490] text-white shadow-xs'
+                          onClick={() =>
+                            void handleScoringModeChange('average')
+                          }
+                          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                            scoringMode === 'average'
+                              ? 'bg-[#047857] text-white shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          Match with similar tastes
+                          Average happiness
                         </button>
                         <button
                           type="button"
-                          onClick={() => setMatchMode('opposite')}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                            matchMode === 'opposite'
-                              ? 'bg-[#EA580C] text-white shadow-xs'
+                          onClick={() =>
+                            void handleScoringModeChange('no_one_unhappy')
+                          }
+                          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                            scoringMode === 'no_one_unhappy'
+                              ? 'bg-[#047857] text-white shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          Match with opposite tastes
+                          No one unhappy
                         </button>
                       </div>
                     </div>
 
-                    <div className="mt-4 flex justify-end">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => void handleStartQuickMatch(true)}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 sm:w-auto"
+                        onClick={() => setStep('preferences')}
+                        className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:border-slate-900"
                       >
-                        <Shuffle className="h-4 w-4" />
-                        Find a travel partner
+                        Edit My Preferences
+                      </button>
+                      <button
+                        type="button"
+                        disabled={top5.length === 0}
+                        onClick={() => void handleSurpriseUs()}
+                        className="dtb-btn-shine inline-flex items-center gap-1.5 rounded-full bg-slate-950 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0F9D8A] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Dice5 className="h-4 w-4" />
+                        Surprise us (Top 5)
                       </button>
                     </div>
-                  </section>
+                  </div>
 
-                  <PreferencePanel
-                    role="A"
-                    preferences={quickPrefs}
-                    allowNoteInput={false}
-                    onChange={(updated) =>
-                      setQuickPrefs({ ...updated, name: myDisplayName })
-                    }
-                  />
+                  {surpriseMessage && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[24px] border border-[#0F9D8A]/30 bg-[#0F9D8A]/10 px-5 py-3.5 text-xs font-semibold text-[#047857]">
+                      <span className="inline-flex items-center gap-2">
+                        <Sparkles className="h-4 w-4" />
+                        {surpriseMessage}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setStep('itinerary')}
+                        className="rounded-full bg-[#047857] px-4 py-1.5 text-white hover:bg-[#0F9D8A]"
+                      >
+                        Build This Itinerary →
+                      </button>
+                    </div>
+                  )}
+
+                  {scoredResults.length === 0 ? (
+                    <div className="rounded-[28px] border border-rose-200 bg-white p-8 text-center shadow-sm">
+                      <AlertCircle className="mx-auto mb-3 h-10 w-10 text-rose-500" />
+                      <h3 className="text-lg font-medium text-slate-900">
+                        No destination fits both preferences
+                      </h3>
+                      <p className="mx-auto mt-1 max-w-md text-xs text-slate-600">
+                        Your combined &ldquo;Where to?&rdquo; and dealbreaker
+                        choices excluded all {destinations.length} destinations.
+                        Try relaxing one of these:
+                      </p>
+                      <ul className="mx-auto mt-4 max-w-md space-y-2 text-left text-xs text-slate-700">
+                        {relaxationHints.map((hint) => (
+                          <li
+                            key={hint}
+                            className="rounded-2xl border border-slate-200 bg-[#F8F9FB] px-3.5 py-2.5 font-medium"
+                          >
+                            • {hint}
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        onClick={() => setStep('preferences')}
+                        className="mt-5 rounded-full bg-[#047857] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0F9D8A]"
+                      >
+                        Adjust My Preferences
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+                        {top3.map((item, idx) => (
+                          <DestinationCard
+                            key={item.destination.id}
+                            item={item}
+                            rank={idx + 1}
+                            nameA={nameA}
+                            nameB={nameB}
+                            isSelected={
+                              activeDestination?.destination.id ===
+                              item.destination.id
+                            }
+                            aiExplanation={
+                              aiExplanations[item.destination.id] ?? null
+                            }
+                            onSelect={() =>
+                              void handleSelectDestination(item.destination.id)
+                            }
+                            onPlanItinerary={() => {
+                              void handleSelectDestination(item.destination.id);
+                              setStep('itinerary');
+                            }}
+                          />
+                        ))}
+                      </div>
+
+                      {activeDestination && myRole && (
+                        <ReactionBar
+                          targetId={activeDestination.destination.id}
+                          destinationName={activeDestination.destination.name}
+                          myRole={myRole}
+                          reactions={roomState?.reactions ?? []}
+                          nameA={nameA}
+                          nameB={nameB}
+                          onReact={(reaction) => void handleReact(reaction)}
+                        />
+                      )}
+
+                      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                        <ResultsMap
+                          destinations={mapDestinations}
+                          chosenDestinationId={
+                            activeDestination?.destination.id ?? null
+                          }
+                          nameA={nameA}
+                          nameB={nameB}
+                          onSelectDestination={(id) =>
+                            void handleSelectDestination(id)
+                          }
+                        />
+
+                        {activeDestination && activeCostBreakdown && (
+                          <CostBreakdown
+                            destinationName={activeDestination.destination.name}
+                            tripLength={tripLength}
+                            cost={activeCostBreakdown}
+                            budgetA={prefsA.budget}
+                            budgetB={prefsB.budget}
+                            nameA={nameA}
+                            nameB={nameB}
+                            originA={prefsA.originCity}
+                            originB={prefsB.originCity}
+                          />
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* STEP 3: ITINERARY */}
+              {step === 'itinerary' && bothReady && prefsA && prefsB && (
+                <div className="space-y-6">
+                  {!activeDestination ? (
+                    <div className="rounded-[28px] border border-slate-200 bg-white p-8 text-center shadow-sm">
+                      <p className="text-sm font-medium text-slate-700">
+                        Choose a destination from Results first to build your
+                        blended itinerary.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setStep('results')}
+                        className="mt-4 rounded-full bg-[#047857] px-5 py-2.5 text-xs font-semibold text-white"
+                      >
+                        Back to Results
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <ItineraryHeroBanner
+                        activeDestination={activeDestination}
+                        itinerary={activeItinerary}
+                        tripLength={tripLength}
+                        nameA={nameA}
+                        nameB={nameB}
+                        onChangeDestination={() => setStep('results')}
+                      />
+
+                      {myRole && (
+                        <ReactionBar
+                          targetId={activeDestination.destination.id}
+                          destinationName={activeDestination.destination.name}
+                          myRole={myRole}
+                          reactions={roomState?.reactions ?? []}
+                          nameA={nameA}
+                          nameB={nameB}
+                          onReact={(reaction) => void handleReact(reaction)}
+                        />
+                      )}
+
+                      <ItineraryBoard
+                        itinerary={activeItinerary}
+                        nameA={nameA}
+                        nameB={nameB}
+                        onChange={(next) => void handleItineraryChange(next)}
+                        onRegenerate={() => void handleRegenerateItinerary()}
+                      />
+
+                      {activeCostBreakdown && (
+                        <>
+                          <ItineraryExtras
+                            activeDestination={activeDestination}
+                            itinerary={activeItinerary}
+                            tripLength={tripLength}
+                            nameA={nameA}
+                            nameB={nameB}
+                            totalPerPersonCost={
+                              activeCostBreakdown.totalPerPerson
+                            }
+                          />
+
+                          <CostBreakdown
+                            destinationName={activeDestination.destination.name}
+                            tripLength={tripLength}
+                            cost={activeCostBreakdown}
+                            budgetA={prefsA.budget}
+                            budgetB={prefsB.budget}
+                            nameA={nameA}
+                            nameB={nameB}
+                            originA={prefsA.originCity}
+                            originB={prefsB.originCity}
+                          />
+                        </>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </div>
           )}
-        </main>
-      </div>
-    );
-  }
-
-  // ==================== ROOM VIEW ====================
-  return (
-    <div className="min-h-screen bg-[#FAF6F0] pb-14">
-      <header className="border-b border-amber-200/70 bg-gradient-to-r from-[#0E7490] via-[#0F6A83] to-[#EA580C] text-white">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-5 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/15 backdrop-blur">
-                <Compass className="h-5 w-5 text-amber-200" />
-              </span>
-              <div>
-                <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
-                  Dream Trip Blender
-                </h1>
-                <p className="text-xs text-cyan-100">
-                  You are <span className="font-bold">Person {myRole}</span> (
-                  {myDisplayName})
-                </p>
-              </div>
-            </div>
-
-            {/* Room Code & Controls */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold backdrop-blur">
-                <span className="font-mono tracking-wider">{roomCode}</span>
-                <button
-                  type="button"
-                  title="Copy room code"
-                  onClick={() => void handleCopy('code')}
-                  className="rounded-full p-1 hover:bg-white/20"
-                >
-                  {copiedType === 'code' ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-200" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  title="Copy invite link"
-                  onClick={() => void handleCopy('link')}
-                  className="rounded-full p-1 hover:bg-white/20"
-                >
-                  {copiedType === 'link' ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-200" />
-                  ) : (
-                    <Link2 className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              </div>
-
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold backdrop-blur ${
-                  syncStatus === 'connected'
-                    ? 'bg-emerald-500/25 text-emerald-50'
-                    : 'bg-amber-500/35 text-amber-50'
-                }`}
-              >
-                {syncStatus === 'connected' ? (
-                  <>
-                    <Wifi className="h-3.5 w-3.5" />
-                    Live sync
-                  </>
-                ) : (
-                  <>
-                    <WifiOff className="h-3.5 w-3.5 animate-pulse" />
-                    Reconnecting...
-                  </>
-                )}
-              </span>
-
-              <button
-                type="button"
-                onClick={() => setShowReportModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500/40"
-              >
-                <Flag className="h-3.5 w-3.5" />
-                Report
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleLeaveRoom()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Leave trip
-              </button>
-            </div>
-          </div>
-
-          <Stepper
-            currentStep={step}
-            onStepChange={setStep}
-            hasResults={bothReady}
-            hasChosenDestination={bothReady && activeDestination !== null}
-          />
         </div>
-      </header>
+      </section>
 
-      <main className="mx-auto mt-6 max-w-6xl space-y-5 px-4 sm:px-6">
-        {/* Network / Partner / Action Alerts */}
-        {syncStatus !== 'connected' && (
-          <div className="flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
-            <WifiOff className="h-4 w-4 shrink-0" />
-            <span>
-              Connection interrupted — automatically reconnecting and syncing
-              latest room changes...
-            </span>
-          </div>
-        )}
-
-        {partnerLeftNotice && !partnerParticipant && (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
-            <span>
-              Your travel partner left the room. Share code{' '}
-              <span className="font-mono underline">{roomCode}</span> if they
-              need to rejoin.
-            </span>
-          </div>
-        )}
-
-        {actionError && (
-          <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{actionError}</span>
-          </div>
-        )}
-
-        {matchBanner && (
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
-            <span className="inline-flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-emerald-600" />
-              {matchBanner}
-            </span>
-            <button
-              type="button"
-              onClick={() => setMatchBanner(null)}
-              className="text-[11px] underline opacity-75 hover:opacity-100"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* STEP 1: PRIVATE PREFERENCES + PARTNER PROGRESS */}
-        {step === 'preferences' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Only THIS user's preference panel */}
-            <div className="lg:col-span-7">
-              <PreferencePanel
-                role={myRole}
-                preferences={myPrefs}
-                onChange={handleMyPrefsChange}
-              />
-            </div>
-
-            {/* Partner progress & blind waiting card */}
-            <aside className="space-y-4 lg:col-span-5">
-              <section className="rounded-2xl border border-amber-200/80 bg-white p-5 shadow-sm">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-[#EA580C]">
-                      <Users className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-bold text-slate-900">
-                        Room Progress ({roomCode})
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Answers stay private until both lock in
-                      </p>
-                    </div>
-                  </div>
-                  <Lock className="h-4 w-4 text-slate-400" />
-                </div>
-
-                {/* Partner presence */}
-                <div
-                  className={`mb-4 rounded-xl border p-3 text-xs ${
-                    partnerParticipant
-                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                      : 'border-amber-200 bg-[#FAF6F0] text-slate-700'
-                  }`}
-                >
-                  {partnerParticipant ? (
-                    <div className="flex items-center justify-between gap-2 font-semibold">
-                      <span>
-                        Partner joined: {partnerParticipant.displayName} (Person{' '}
-                        {partnerRole})
-                      </span>
-                      <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] text-white">
-                        Online
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 font-semibold text-slate-900">
-                        <Clock className="h-3.5 w-3.5 text-[#EA580C]" />
-                        Waiting for your partner to join...
-                      </div>
-                      <p className="text-[11px] text-slate-600">
-                        Share code{' '}
-                        <span className="font-mono font-bold text-slate-900">
-                          {roomCode}
-                        </span>{' '}
-                        or copy the invite link above.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Section completion grid (without revealing answers!) */}
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2 text-xs font-bold text-slate-700">
-                    <div>
-                      You (Person {myRole})
-                      <span className="ml-1.5 text-[10px] font-semibold text-[#0E7490]">
-                        {myReady ? '• Locked' : '• Editing'}
-                      </span>
-                    </div>
-                    <div>
-                      Partner (Person {partnerRole})
-                      <span className="ml-1.5 text-[10px] font-semibold text-[#EA580C]">
-                        {partnerParticipant
-                          ? partnerReady
-                            ? '• Locked'
-                            : '• Editing'
-                          : '• Not joined'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {SECTION_LABELS.map((sec) => {
-                      const mineDone = mySections[sec.key];
-                      const partnerDone =
-                        Boolean(partnerParticipant) && partnerSections[sec.key];
-                      return (
-                        <div
-                          key={sec.key}
-                          className="grid grid-cols-2 items-center gap-2 rounded-xl bg-[#FAF6F0]/80 px-3 py-2 text-xs"
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <CheckCircle2
-                              className={`h-3.5 w-3.5 shrink-0 ${
-                                mineDone ? 'text-emerald-600' : 'text-slate-300'
-                              }`}
-                            />
-                            <span
-                              className={
-                                mineDone ? 'text-slate-800' : 'text-slate-400'
-                              }
-                            >
-                              {sec.label}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <CheckCircle2
-                              className={`h-3.5 w-3.5 shrink-0 ${
-                                partnerDone
-                                  ? 'text-emerald-600'
-                                  : 'text-slate-300'
-                              }`}
-                            />
-                            <span
-                              className={
-                                partnerDone
-                                  ? 'text-slate-800'
-                                  : 'text-slate-400'
-                              }
-                            >
-                              {sec.label}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Lock in / Ready CTA */}
-                <div className="mt-5 space-y-2">
-                  {!myReady ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleReady(true)}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700"
-                    >
-                      Lock in my preferences
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-center text-xs font-semibold text-emerald-800">
-                        {bothReady
-                          ? 'Both travelers locked in! Results are ready.'
-                          : 'Locked in! Waiting for your partner to lock in...'}
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleReady(false)}
-                          className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          Unlock to edit
-                        </button>
-                        {bothReady && (
-                          <button
-                            type="button"
-                            onClick={() => setStep('results')}
-                            className="flex-1 rounded-xl bg-[#0E7490] px-3 py-2 text-xs font-bold text-white hover:bg-cyan-800"
-                          >
-                            View Results →
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </section>
-            </aside>
-          </div>
-        )}
-
-        {/* STEP 2: RESULTS */}
-        {step === 'results' && bothReady && prefsA && prefsB && (
-          <div className="space-y-6">
-            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-200/80 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#0E7490]" />
-                  Blend mode:
-                </span>
-                <div className="inline-flex rounded-xl bg-[#FAF6F0] p-1">
-                  <button
-                    type="button"
-                    onClick={() => void handleScoringModeChange('average')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      scoringMode === 'average'
-                        ? 'bg-[#0E7490] text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Average happiness
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleScoringModeChange('no_one_unhappy')
-                    }
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      scoringMode === 'no_one_unhappy'
-                        ? 'bg-[#0E7490] text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    No one unhappy
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStep('preferences')}
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Edit My Preferences
-                </button>
-                <button
-                  type="button"
-                  disabled={top5.length === 0}
-                  onClick={() => void handleSurpriseUs()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA580C] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Dice5 className="h-4 w-4" />
-                  Surprise us (Top 5)
-                </button>
-              </div>
-            </div>
-
-            {surpriseMessage && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs font-semibold text-[#EA580C]">
-                <span className="inline-flex items-center gap-2">
-                  <Sparkles className="h-4 w-4" />
-                  {surpriseMessage}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setStep('itinerary')}
-                  className="rounded-lg bg-[#EA580C] px-3 py-1 text-white hover:bg-orange-700"
-                >
-                  Build This Itinerary →
-                </button>
-              </div>
-            )}
-
-            {scoredResults.length === 0 ? (
-              <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-                <AlertCircle className="mx-auto mb-3 h-10 w-10 text-rose-500" />
-                <h2 className="text-lg font-bold text-slate-900">
-                  No destination fits both preferences
-                </h2>
-                <p className="mx-auto mt-1 max-w-md text-xs text-slate-600">
-                  Your combined "Where to?" and dealbreaker choices excluded all{' '}
-                  {destinations.length} destinations. Try relaxing one of these:
-                </p>
-                <ul className="mx-auto mt-4 max-w-md space-y-2 text-left text-xs text-slate-700">
-                  {relaxationHints.map((hint) => (
-                    <li
-                      key={hint}
-                      className="rounded-xl border border-amber-200 bg-[#FAF6F0] px-3 py-2 font-medium"
-                    >
-                      • {hint}
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  onClick={() => setStep('preferences')}
-                  className="mt-5 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-800"
-                >
-                  Adjust My Preferences
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  {top3.map((item, idx) => (
-                    <DestinationCard
-                      key={item.destination.id}
-                      item={item}
-                      rank={idx + 1}
-                      nameA={nameA}
-                      nameB={nameB}
-                      isSelected={
-                        activeDestination?.destination.id === item.destination.id
-                      }
-                      aiExplanation={aiExplanations[item.destination.id] ?? null}
-                      onSelect={() =>
-                        void handleSelectDestination(item.destination.id)
-                      }
-                      onPlanItinerary={() => {
-                        void handleSelectDestination(item.destination.id);
-                        setStep('itinerary');
-                      }}
-                    />
-                  ))}
-                </div>
-
-                {activeDestination && myRole && (
-                  <ReactionBar
-                    targetId={activeDestination.destination.id}
-                    destinationName={activeDestination.destination.name}
-                    myRole={myRole}
-                    reactions={roomState?.reactions ?? []}
-                    nameA={nameA}
-                    nameB={nameB}
-                    onReact={(reaction) => void handleReact(reaction)}
-                  />
-                )}
-
-                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <ResultsMap
-                    destinations={mapDestinations}
-                    chosenDestinationId={
-                      activeDestination?.destination.id ?? null
-                    }
-                    nameA={nameA}
-                    nameB={nameB}
-                    onSelectDestination={(id) =>
-                      void handleSelectDestination(id)
-                    }
-                  />
-
-                  {activeDestination && activeCostBreakdown && (
-                    <CostBreakdown
-                      destinationName={activeDestination.destination.name}
-                      tripLength={tripLength}
-                      cost={activeCostBreakdown}
-                      budgetA={prefsA.budget}
-                      budgetB={prefsB.budget}
-                      nameA={nameA}
-                      nameB={nameB}
-                      originA={prefsA.originCity}
-                      originB={prefsB.originCity}
-                    />
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* STEP 3: ITINERARY */}
-        {step === 'itinerary' && bothReady && prefsA && prefsB && (
-          <div className="space-y-6">
-            {!activeDestination ? (
-              <div className="rounded-2xl border border-amber-200 bg-white p-8 text-center shadow-sm">
-                <p className="text-sm font-semibold text-slate-700">
-                  Choose a destination from Results first to build your blended
-                  itinerary.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setStep('results')}
-                  className="mt-4 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-semibold text-white"
-                >
-                  Back to Results
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-white p-5 shadow-sm">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold uppercase tracking-wide text-[#EA580C]">
-                        {tripLength}-Day Blended Itinerary
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                          activeDestination.destination.region ===
-                          'international'
-                            ? 'bg-indigo-50 text-indigo-700'
-                            : 'bg-emerald-50 text-emerald-700'
-                        }`}
-                      >
-                        {activeDestination.destination.region ===
-                        'international' ? (
-                          <>
-                            <Globe2 className="h-3 w-3" />
-                            International
-                          </>
-                        ) : (
-                          <>
-                            <Home className="h-3 w-3" />
-                            Domestic
-                          </>
-                        )}
-                      </span>
-                    </div>
-                    <h2 className="text-lg font-extrabold text-slate-900 sm:text-xl">
-                      {activeDestination.destination.name},{' '}
-                      {activeDestination.destination.country}
-                    </h2>
-                    <p className="text-xs text-slate-600">
-                      {activeDestination.explanation}
-                    </p>
-                    {activeDestination.destination.region === 'international' &&
-                      activeDestination.destination.visa_note && (
-                        <p className="inline-flex items-center gap-1.5 text-[11px] text-indigo-800">
-                          <FileText className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
-                          {activeDestination.destination.visa_note}
-                        </p>
-                      )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setStep('results')}
-                    className="rounded-xl border border-slate-200 bg-[#FAF6F0] px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-amber-100"
-                  >
-                    ← Change Destination
-                  </button>
-                </div>
-
-                <ItineraryBoard
-                  itinerary={activeItinerary}
-                  nameA={nameA}
-                  nameB={nameB}
-                  onChange={(next) => void handleItineraryChange(next)}
-                  onRegenerate={() => void handleRegenerateItinerary()}
-                />
-
-                {activeCostBreakdown && (
-                  <CostBreakdown
-                    destinationName={activeDestination.destination.name}
-                    tripLength={tripLength}
-                    cost={activeCostBreakdown}
-                    budgetA={prefsA.budget}
-                    budgetB={prefsB.budget}
-                    nameA={nameA}
-                    nameB={nameB}
-                    originA={prefsA.originCity}
-                    originB={prefsB.originCity}
-                  />
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </main>
+      {/* 4. FOOTER */}
+      <FooterSection />
 
       {showReportModal && roomCode && (
         <ReportModal
